@@ -1,4 +1,4 @@
-const { Bot, InlineKeyboard, Keyboard, webhookCallback } = require("grammy");
+const { Bot, InlineKeyboard, Keyboard, InputFile, webhookCallback } = require("grammy");
 const fs = require("fs");
 const path = require("path");
 const http = require("http");
@@ -81,6 +81,75 @@ for (const key of Object.keys(NAMES)) {
 
 const NOTE = "\n\n───────────────\n⚖️ <i>Umumiy ma'lumot, yuridik maslahat emas. Rasmiy matnni lex.uz'da tekshiring.</i>";
 const selected = new Map();
+const docMode = new Map();
+
+const DOC_TYPES = {
+  ariza: "Ariza",
+  shikoyat: "Shikoyat",
+  davo: "Da'vo arizasi",
+  shartnoma: "Shartnoma",
+  tushuntirish: "Tushuntirish xati",
+};
+
+async function generateDoc(docType, situation) {
+  const label = DOC_TYPES[docType] || "Rasmiy hujjat";
+  const sys =
+    "Sen O'zbekiston Respublikasi qonunchiligi bo'yicha rasmiy huquqiy hujjatlar tuzuvchi mutaxassissan. " +
+    "Foydalanuvchi bergan vaziyat asosida o'zbek tilida (lotin yozuvida) to'liq, yuridik jihatdan savodli va tayyor " +
+    `<b>${label}</b> shablonini tuzib ber. ` +
+    "Tuzilishi: 1) Yuqori o'ng burchakda kimga va kimdan (to'ldirish uchun [F.I.Sh.], [Manzil], [Telefon] ko'rinishida); " +
+    "2) Hujjat nomi; 3) Asosiy matn (vaziyat bayoni va O'zbekiston kodekslarining tegishli moddalariga havola); " +
+    "4) So'rov/talab qismi; 5) Ilovalar ro'yxati, sana va imzo joyi. " +
+    "Faqat tayyor hujjat matnini yoz, ortiqcha kirish yoki izoh so'zlarini qo'shma. Markdown (*, #, _) ishlatma.";
+
+  const userPrompt = `HUJJAT TURI: ${label}\nVAZIYAT VA TAFSILOTLAR: ${situation}`;
+  let text = "";
+
+  for (let i = 0; i < GKEYS.length && !text; i++) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": GKEYS[i] },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: sys }] },
+          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+          generationConfig: { temperature: 0.2 },
+        }),
+      });
+      const data = await r.json();
+      if (r.ok) text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
+    } catch {}
+  }
+
+  if (!text && GROQ_KEY) {
+    try {
+      text = await callOpenAICompat(
+        "https://api.groq.com/openai/v1/chat/completions",
+        GROQ_KEY,
+        "llama-3.3-70b-versatile",
+        sys,
+        [],
+        userPrompt
+      );
+    } catch {}
+  }
+
+  if (!text && OR_KEY) {
+    try {
+      text = await callOpenAICompat(
+        "https://openrouter.ai/api/v1/chat/completions",
+        OR_KEY,
+        "openrouter/free",
+        sys,
+        [],
+        userPrompt,
+        { "HTTP-Referer": "https://lex.uz", "X-Title": "Yuridik Bot" }
+      );
+    } catch {}
+  }
+
+  return text.replace(/<[^>]*>/g, "").trim();
+}
 const usage = new Map();
 const memHistory = new Map();
 
@@ -290,10 +359,19 @@ async function expandQuery(q) {
 }
 
 const MAIN = new Keyboard()
-  .text("📚 Kodekslar").text("💡 Namunalar").row()
-  .text("🧹 Yangi suhbat").text("ℹ️ Yordam")
+  .text("📚 Kodekslar").text("📝 Hujjat shabloni").row()
+  .text("💡 Namunalar").text("🧹 Yangi suhbat").row()
+  .text("ℹ️ Yordam")
   .resized()
   .persistent();
+
+const showDocMenu = (ctx) => {
+  const kb = new InlineKeyboard()
+    .text("📄 Ariza", "doc:ariza").text("⚠️ Shikoyat", "doc:shikoyat").row()
+    .text("⚖️ Da'vo arizasi", "doc:davo").text("🤝 Shartnoma", "doc:shartnoma").row()
+    .text("✍️ Tushuntirish xati", "doc:tushuntirish");
+  return ctx.reply("📝 Qanday hujjat shabloni tuzish kerak? Turini tanlang:", { reply_markup: kb });
+};
 
 const EXAMPLES = [
   ["Ishdan bo'shatish asoslari", "Mehnat shartnomasini bekor qilish asoslari qanday?"],
@@ -405,6 +483,7 @@ async function handleQuery(ctx, text) {
 
 bot.command("start", async (ctx) => {
   await trackUser(ctx, false);
+  docMode.delete(ctx.chat.id);
   await clearHistory(ctx.chat.id);
   await ctx.reply(
     `Salom, ${ctx.from?.first_name || "do'stim"}! 👋\n\n` +
@@ -448,6 +527,7 @@ bot.command("stats", async (ctx) => {
 });
 bot.hears("📚 Kodekslar", showMenu);
 bot.hears("💡 Namunalar", showExamples);
+bot.hears("📝 Hujjat shabloni", showDocMenu);
 bot.hears("🧹 Yangi suhbat", async (ctx) => {
   await clearHistory(ctx.chat.id);
   await ctx.reply("🧹 Suhbat xotirasi tozalandi. Yangi mavzuda savol berishingiz mumkin.", { reply_markup: MAIN });
@@ -459,6 +539,25 @@ bot.on("callback_query:data", async (ctx) => {
   await ctx.answerCallbackQuery();
   if (d === "menu") return showMenu(ctx);
   if (d === "examples") return showExamples(ctx);
+  if (d === "docmenu") return showDocMenu(ctx);
+  if (d.startsWith("doc:")) {
+    const dtype = d.slice(4);
+    if (!DOC_TYPES[dtype]) return;
+    docMode.set(ctx.chat.id, dtype);
+    return ctx.reply(
+      `📝 <b>${DOC_TYPES[dtype]}</b> tanlandi.\n\n` +
+        "Vaziyatni qisqacha yozing (kimga yuboriladi, nima bo'ldi, nima talab qilasiz).\n" +
+        "<i>Masalan: Ish beruvchi 2 oydan beri oylik maoshimni bermayapti, mehnat inspeksiyasiga shikoyat kerak.</i>",
+      {
+        parse_mode: "HTML",
+        reply_markup: new InlineKeyboard().text("❌ Bekor qilish", "doccancel"),
+      }
+    );
+  }
+  if (d === "doccancel") {
+    docMode.delete(ctx.chat.id);
+    return ctx.reply("❌ Hujjat tuzish bekor qilindi. Oddiy savol berishingiz mumkin.", { reply_markup: MAIN });
+  }
   if (d === "all") {
     selected.delete(ctx.chat.id);
     await clearHistory(ctx.chat.id);
@@ -489,6 +588,22 @@ bot.on("callback_query:data", async (ctx) => {
 bot.on("message:text", async (ctx) => {
   const t = ctx.message.text.trim();
   if (t.startsWith("/")) return;
+  const activeDoc = docMode.get(ctx.chat.id);
+  if (activeDoc) {
+    docMode.delete(ctx.chat.id);
+    await trackUser(ctx, true);
+    await ctx.api.sendChatAction(ctx.chat.id, "typing");
+    const docText = await generateDoc(activeDoc, t);
+    if (!docText) {
+      return ctx.reply("Hozir hujjat tuzib bo'lmadi, birozdan keyin qayta urinib ko'ring.", { reply_markup: MAIN });
+    }
+    const kb = new InlineKeyboard().text("📝 Yana hujjat tuzish", "docmenu").text("📚 Kodekslar", "menu");
+    await reply2(ctx, `📄 <b>Tayyor ${DOC_TYPES[activeDoc]} shabloni:</b>\n\n${docText}` + NOTE, kb);
+    const fileBuf = Buffer.from(docText, "utf8");
+    return ctx.replyWithDocument(new InputFile(fileBuf, `${activeDoc}_shablon.txt`), {
+      caption: `📎 ${DOC_TYPES[activeDoc]} tayyor matn fayli (kvadrat qavslar ichidagi joylarni o'z ma'lumotlaringiz bilan to'ldiring).`,
+    });
+  }
   await handleQuery(ctx, t);
 });
 
