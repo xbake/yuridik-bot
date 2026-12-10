@@ -70,31 +70,48 @@ function find(k, q, limit = 6) {
 }
 
 async function askAI(arts, q) {
-  const ctxText = arts
-    .map((a) => `[${NAMES[a.k]}, ${a.num}-modda]\n${a.text.slice(0, 3000)}`)
-    .join("\n\n---\n\n");
-  const body = {
-    systemInstruction: {
-      parts: [{
-        text:
-          "Sen O'zbekiston qonunchiligi bo'yicha yordamchisan. Faqat berilgan modda matnlariga tayanib, o'zbek tilida (lotin yozuvida), qisqa va tushunarli javob ber. Javobda qaysi kodeksning qaysi moddasiga tayanganingni ko'rsat. Agar berilgan moddalarda javob bo'lmasa, 'Bu savolga javob topilmadi' de. O'zingdan qonun yoki modda to'qima.",
-      }],
-    },
-    contents: [{ role: "user", parts: [{ text: `MODDALAR:\n${ctxText}\n\nSAVOL: ${q}` }] }],
-  };
-  const r = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
-    {
+  const ctxText = arts.length
+    ? arts.map((a) => `[${NAMES[a.k]}, ${a.num}-modda]\n${a.text.slice(0, 3500)}`).join("\n\n---\n\n")
+    : "(Bazadan mos modda topilmadi)";
+  const sys =
+    "Sen O'zbekiston qonunchiligi bo'yicha tajribali yuridik yordamchisan. Javobni o'zbek tilida (lotin yozuvida) ber. " +
+    "Javob to'liq va amaliy bo'lsin va shu tartibda tuzilsin: 1) qisqa asosiy javob; 2) huquqiy asos (qaysi kodeksning qaysi moddasi va unda aynan nima deyilgan); 3) amaliy jihatlar (muddatlar, shartlar, istisnolar, kerakli hujjatlar, qadamlar); 4) kerak bo'lsa qisqa tavsiya. " +
+    "Avval berilgan modda matnlariga tayan. Ularda ma'lumot yetarli bo'lmasa yoki qonun o'zgargan bo'lishi mumkin bo'lsa, internetdan qidirib to'ldir (ustuvor manbalar: lex.uz, norma.uz, gov.uz va boshqa rasmiy saytlar). " +
+    "Internetdan olingan ma'lumotni matnda alohida belgila va bazadagi modda matniga zid bo'lsa, buni ayt. " +
+    "O'zingdan qonun yoki modda raqami to'qima, ishonching komil bo'lmasa shuni ayt. " +
+    "Matnda markdown belgilarini (yulduzcha, panjara, pastki chiziq) ishlatma, ro'yxat uchun raqam yoki tire ishlat. Javob taxminan 250-450 so'z bo'lsin.";
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+  const call = async (withSearch) => {
+    const body = {
+      systemInstruction: { parts: [{ text: sys }] },
+      contents: [{ role: "user", parts: [{ text: `MODDALAR:\n${ctxText}\n\nSAVOL: ${q}` }] }],
+      generationConfig: { temperature: 0.3 },
+    };
+    if (withSearch) body.tools = [{ google_search: {} }];
+    const r = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": GKEY },
       body: JSON.stringify(body),
-    }
-  );
-  const data = await r.json();
-  if (!r.ok) throw new Error(`${r.status}: ${data.error?.message || "xato"}`);
-  return data.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") || "";
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(`${r.status}: ${data.error?.message || "xato"}`);
+    return data;
+  };
+  let data;
+  try {
+    data = await call(true);
+  } catch (e) {
+    console.log("internet qidiruvi xato:", e.message);
+    data = await call(false);
+  }
+  const cand = data.candidates?.[0];
+  let text = cand?.content?.parts?.map((p) => p.text || "").join("") || "";
+  const srcs = [...new Set(
+    (cand?.groundingMetadata?.groundingChunks || []).map((c) => c.web?.title).filter(Boolean)
+  )].slice(0, 4);
+  if (text && srcs.length) text += "\n\n🌐 Internet manbalari: " + srcs.join(", ");
+  return text;
 }
-
 async function expandQuery(q) {
   const body = {
     systemInstruction: {
@@ -193,7 +210,7 @@ async function handleQuery(ctx, text) {
   }
   const arts = [];
   for (const kk of keys) arts.push(...find(kk, search, k ? 7 : 3));
-  if (!arts.length)
+  if (!arts.length && !GKEY)
     return ctx.reply(
       "Mos modda topilmadi. Savolni kalit so'zlar bilan yozing (masalan: ishdan bo'shatish, ta'til, ijara).",
       { reply_markup: backKb() }
@@ -210,13 +227,14 @@ async function handleQuery(ctx, text) {
       await ctx.api.sendChatAction(ctx.chat.id, "typing");
       const ans = await askAI(arts, text);
       if (ans) {
-        const list = arts.map((a) => `${NAMES[a.k]} ${a.num}`).join("; ");
-        return reply2(ctx, "🤖 " + ans + `\n\n📎 Ko'rilgan moddalar: ${list}\nTo'liq matn uchun raqamini yozing.` + NOTE);
+        return reply2(ctx, "🤖 " + ans + NOTE);
       }
     } catch (e) {
       console.log("AI xato:", e.message);
     }
   }
+  if (!arts.length)
+    return ctx.reply("Hozir AI javob bera olmadi. Birozdan keyin urinib ko'ring yoki modda raqamini yozing.", { reply_markup: backKb() });
   return reply2(
     ctx,
     "Mos moddalar:\n\n" +
