@@ -2,11 +2,25 @@ const { Bot, InlineKeyboard, Keyboard, webhookCallback } = require("grammy");
 const fs = require("fs");
 const path = require("path");
 const http = require("http");
+const { Pool } = require("pg");
 
 const bot = new Bot(process.env.BOT_TOKEN);
 const GKEY = process.env.GEMINI_KEY;
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 const DAILY = 20;
+
+const pool = process.env.DATABASE_URL
+  ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } })
+  : null;
+
+if (pool) {
+  pool
+    .query(
+      "CREATE TABLE IF NOT EXISTS chat_history (chat_id BIGINT PRIMARY KEY, messages JSONB NOT NULL, updated_at TIMESTAMPTZ DEFAULT NOW())"
+    )
+    .then(() => console.log("Postgres xotira tayyor"))
+    .catch((e) => console.log("DB xato:", e.message));
+}
 
 const NAMES = {
   mehnat: "Mehnat kodeksi",
@@ -35,7 +49,41 @@ for (const key of Object.keys(NAMES)) {
 const NOTE = "\n\n⚠️ Umumiy ma'lumot, yuridik maslahat emas. Rasmiy matnni lex.uz'da tekshiring.";
 const selected = new Map();
 const usage = new Map();
-const history = new Map();
+const memHistory = new Map();
+
+async function getHistory(chatId) {
+  if (!pool) return memHistory.get(chatId) || [];
+  try {
+    const res = await pool.query("SELECT messages FROM chat_history WHERE chat_id = $1", [chatId]);
+    return res.rows[0]?.messages || [];
+  } catch (e) {
+    console.log("DB read xato:", e.message);
+    return memHistory.get(chatId) || [];
+  }
+}
+
+async function saveHistory(chatId, list) {
+  const trimmed = list.slice(-6);
+  if (!pool) return memHistory.set(chatId, trimmed);
+  try {
+    await pool.query(
+      "INSERT INTO chat_history (chat_id, messages, updated_at) VALUES ($1, $2::jsonb, NOW()) ON CONFLICT (chat_id) DO UPDATE SET messages = $2::jsonb, updated_at = NOW()",
+      [chatId, JSON.stringify(trimmed)]
+    );
+  } catch (e) {
+    console.log("DB write xato:", e.message);
+  }
+}
+
+async function clearHistory(chatId) {
+  memHistory.delete(chatId);
+  if (!pool) return;
+  try {
+    await pool.query("DELETE FROM chat_history WHERE chat_id = $1", [chatId]);
+  } catch (e) {
+    console.log("DB delete xato:", e.message);
+  }
+}
 
 function stem(w) {
   w = w.replace(/(lardan|larning|larni|larga|lari|dan|ning|ni|ga|da|ka|qa|lar|ish|ini|ing|i)$/, "");
@@ -83,12 +131,20 @@ async function askAI(arts, q, selectedKey, chatId) {
     "O'zingdan qonun yoki modda raqami to'qima, ishonching komil bo'lmasa shuni ayt. " +
     "Matnda markdown belgilarini (yulduzcha, panjara, pastki chiziq) ishlatma, ro'yxat uchun raqam yoki tire ishlat. Javob taxminan 250-450 so'z bo'lsin.";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+  const prevHistory = await getHistory(chatId);
   const call = async (withSearch) => {
     const body = {
       systemInstruction: { parts: [{ text: sys }] },
       contents: [
-        ...(history.get(chatId) || []),
-        { role: "user", parts: [{ text: `SOHA: ${selectedKey ? NAMES[selectedKey] : "Barcha kodekslar"} (O'zbekiston Respublikasi)\n\nMODDALAR:\n${ctxText}\n\nSAVOL: ${q}` }] }
+        ...prevHistory,
+        {
+          role: "user",
+          parts: [
+            {
+              text: `SOHA: ${selectedKey ? NAMES[selectedKey] : "Barcha kodekslar"} (O'zbekiston Respublikasi)\n\nMODDALAR:\n${ctxText}\n\nSAVOL: ${q}`,
+            },
+          ],
+        },
       ],
       generationConfig: { temperature: 0.3 },
     };
@@ -111,39 +167,39 @@ async function askAI(arts, q, selectedKey, chatId) {
   }
   const cand = data.candidates?.[0];
   let text = cand?.content?.parts?.map((p) => p.text || "").join("") || "";
-  const allowed = ["lex.uz", "sud.uz", "norma.uz", "gov.uz", "regulation.gov.uz"];
-  const srcs = [...new Set(
-    (cand?.groundingMetadata?.groundingChunks || [])
-      .map((c) => c.web?.title || "")
-      .filter((t) => allowed.some((d) => t.toLowerCase().includes(d)))
-  )].slice(0, 4);
   if (text) {
-    const h = history.get(chatId) || [];
-    h.push({ role: "user", parts: [{ text: q }] });
-    h.push({ role: "model", parts: [{ text: text }] });
-    history.set(chatId, h.slice(-6));
+    const updated = [...prevHistory, { role: "user", parts: [{ text: q }] }, { role: "model", parts: [{ text }] }];
+    await saveHistory(chatId, updated);
   }
+  const allowed = ["lex.uz", "sud.uz", "norma.uz", "gov.uz", "regulation.gov.uz"];
+  const srcs = [
+    ...new Set(
+      (cand?.groundingMetadata?.groundingChunks || [])
+        .map((c) => c.web?.title || "")
+        .filter((t) => allowed.some((d) => t.toLowerCase().includes(d)))
+    ),
+  ].slice(0, 4);
   if (text && srcs.length) text += "\n\n🌐 Internet manbalari: " + srcs.join(", ");
   return text;
 }
+
 async function expandQuery(q) {
   const body = {
     systemInstruction: {
-      parts: [{
-        text:
-          "Savolni O'zbekiston kodekslarida qidirish uchun 6-10 ta kalit so'zga aylantir. Qonun matnida uchraydigan rasmiy atamalarni ishlat (masalan, ishdan bo'shatish o'rniga mehnat shartnomasini bekor qilish). Faqat so'zlarni probel bilan ajratib, lotin yozuvida yoz. Boshqa hech narsa yozma.",
-      }],
+      parts: [
+        {
+          text:
+            "Savolni O'zbekiston kodekslarida qidirish uchun 6-10 ta kalit so'zga aylantir. Qonun matnida uchraydigan rasmiy atamalarni ishlat (masalan, ishdan bo'shatish o'rniga mehnat shartnomasini bekor qilish). Faqat so'zlarni probel bilan ajratib, lotin yozuvida yoz. Boshqa hech narsa yozma.",
+        },
+      ],
     },
     contents: [{ role: "user", parts: [{ text: q }] }],
   };
-  const r = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": GKEY },
-      body: JSON.stringify(body),
-    }
-  );
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": GKEY },
+    body: JSON.stringify(body),
+  });
   const data = await r.json();
   if (!r.ok) throw new Error(`${r.status}: ${data.error?.message || "xato"}`);
   return (data.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") || "").slice(0, 300);
@@ -151,7 +207,7 @@ async function expandQuery(q) {
 
 const MAIN = new Keyboard()
   .text("📚 Kodekslar").text("💡 Namunalar").row()
-  .text("ℹ️ Yordam")
+  .text("🧹 Yangi suhbat").text("ℹ️ Yordam")
   .resized()
   .persistent();
 
@@ -167,14 +223,14 @@ const HELP =
   "ℹ️ Yordam\n\n" +
   "📌 Modda raqamini yozing: 77 yoki 358-1\n" +
   "💬 Yoki savol bering: «Ishdan bo'shatish asoslari qanday?»\n" +
-  "📚 «Kodekslar» tugmasi bilan bitta kodeksni tanlashingiz mumkin. Tanlamasangiz, bot hammasidan qidiradi.\n\n" +
+  "📚 «Kodekslar» tugmasi bilan bitta kodeksni tanlashingiz mumkin. Tanlamasangiz, bot hammasidan qidiradi.\n" +
+  "🧹 «Yangi suhbat» tugmasi oldingi savol-javob xotirasini tozalaydi.\n\n" +
   "Buyruqlar: /start, /menu, /help\n\n" +
   "⚠️ Javoblar umumiy ma'lumot, yuridik maslahat emas. Rasmiy matnni lex.uz'da tekshiring.";
 
 bot.catch((e) => console.log("xato:", e.error?.message || e));
 
-const backKb = () =>
-  new InlineKeyboard().text("📚 Kodekslar", "menu").text("💡 Namunalar", "examples");
+const backKb = () => new InlineKeyboard().text("📚 Kodekslar", "menu").text("💡 Namunalar", "examples");
 
 async function reply2(ctx, text, kb = backKb()) {
   const parts = [];
@@ -232,7 +288,10 @@ async function handleQuery(ctx, text) {
 
   const today = new Date().toDateString();
   const u = usage.get(ctx.chat.id) || { day: today, n: 0 };
-  if (u.day !== today) { u.day = today; u.n = 0; }
+  if (u.day !== today) {
+    u.day = today;
+    u.n = 0;
+  }
 
   if (GKEY && u.n < DAILY) {
     u.n++;
@@ -248,7 +307,9 @@ async function handleQuery(ctx, text) {
     }
   }
   if (!arts.length)
-    return ctx.reply("Hozir AI javob bera olmadi. Birozdan keyin urinib ko'ring yoki modda raqamini yozing.", { reply_markup: backKb() });
+    return ctx.reply("Hozir AI javob bera olmadi. Birozdan keyin urinib ko'ring yoki modda raqamini yozing.", {
+      reply_markup: backKb(),
+    });
   return reply2(
     ctx,
     "Mos moddalar:\n\n" +
@@ -258,7 +319,7 @@ async function handleQuery(ctx, text) {
 }
 
 bot.command("start", async (ctx) => {
-  history.delete(ctx.chat.id);
+  await clearHistory(ctx.chat.id);
   await ctx.reply(
     `Salom, ${ctx.from?.first_name || "do'stim"}! 👋\n\n` +
       "Men O'zbekiston kodekslari bo'yicha yordamchi botman.\n\n" +
@@ -273,6 +334,10 @@ bot.command("menu", showMenu);
 bot.command("help", (ctx) => ctx.reply(HELP, { reply_markup: MAIN }));
 bot.hears("📚 Kodekslar", showMenu);
 bot.hears("💡 Namunalar", showExamples);
+bot.hears("🧹 Yangi suhbat", async (ctx) => {
+  await clearHistory(ctx.chat.id);
+  await ctx.reply("🧹 Suhbat xotirasi tozalandi. Yangi mavzuda savol berishingiz mumkin.", { reply_markup: MAIN });
+});
 bot.hears("ℹ️ Yordam", (ctx) => ctx.reply(HELP, { reply_markup: MAIN }));
 
 bot.on("callback_query:data", async (ctx) => {
@@ -282,7 +347,7 @@ bot.on("callback_query:data", async (ctx) => {
   if (d === "examples") return showExamples(ctx);
   if (d === "all") {
     selected.delete(ctx.chat.id);
-    history.delete(ctx.chat.id);
+    await clearHistory(ctx.chat.id);
     return ctx.reply("🔍 Barcha kodekslar bo'ylab qidiraman. Modda raqami yoki savol yozing.", { reply_markup: MAIN });
   }
   if (d.startsWith("ex:")) {
@@ -299,7 +364,7 @@ bot.on("callback_query:data", async (ctx) => {
   }
   if (KODEKS[d]) {
     selected.set(ctx.chat.id, d);
-    history.delete(ctx.chat.id);
+    await clearHistory(ctx.chat.id);
     return ctx.reply(
       `✅ ${NAMES[d]} tanlandi.\nModda raqamini (masalan: 77) yoki savol yozing.`,
       { reply_markup: backKb() }
@@ -327,14 +392,16 @@ if (PUBLIC_URL) {
   const SECRET = process.env.WEBHOOK_SECRET || undefined;
   const handle = webhookCallback(bot, "http", { secretToken: SECRET });
   bot.init().then(() => {
-    http.createServer((req, res) => {
-      if (req.method === "POST" && req.url === "/webhook") return handle(req, res);
-      res.writeHead(200);
-      res.end("ok");
-    }).listen(PORT, async () => {
-      await bot.api.setWebhook(PUBLIC_URL + "/webhook", SECRET ? { secret_token: SECRET } : {});
-      console.log("webhook:", PUBLIC_URL);
-    });
+    http
+      .createServer((req, res) => {
+        if (req.method === "POST" && req.url === "/webhook") return handle(req, res);
+        res.writeHead(200);
+        res.end("ok");
+      })
+      .listen(PORT, async () => {
+        await bot.api.setWebhook(PUBLIC_URL + "/webhook", SECRET ? { secret_token: SECRET } : {});
+        console.log("webhook:", PUBLIC_URL);
+      });
   });
 } else {
   bot.start();

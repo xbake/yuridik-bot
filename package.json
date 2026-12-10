@@ -9,6 +9,7 @@
   "keywords": [],
   "type": "commonjs",
   "dependencies": {
-    "grammy": "^1.48.0"
+    "grammy": "^1.48.0",
+    "pg": "^8.23.1"
   }
 }
