@@ -51,7 +51,7 @@ for (const key of Object.keys(NAMES)) {
   console.log(NAMES[key], Object.keys(KODEKS[key]).length, "modda");
 }
 
-const NOTE = "\n\n⚠️ Umumiy ma'lumot, yuridik maslahat emas. Rasmiy matnni lex.uz'da tekshiring.";
+const NOTE = "\n\n───────────────\n⚖️ <i>Umumiy ma'lumot, yuridik maslahat emas. Rasmiy matnni lex.uz'da tekshiring.</i>";
 const selected = new Map();
 const usage = new Map();
 const memHistory = new Map();
@@ -154,7 +154,7 @@ async function askAI(arts, q, selectedKey, chatId) {
     "Sen O'zbekiston qonunchiligi bo'yicha tajribali yuridik yordamchisan. Javobni o'zbek tilida (lotin yozuvida) ber. " +
     "Javob to'liq va amaliy bo'lsin va shu tartibda tuzilsin: 1) qisqa asosiy javob; 2) huquqiy asos (qaysi kodeksning qaysi moddasi va unda aynan nima deyilgan); 3) amaliy jihatlar (muddatlar, shartlar, istisnolar, kerakli hujjatlar, qadamlar); 4) kerak bo'lsa qisqa tavsiya. " +
     "Avval berilgan modda matnlariga tayan. O'zingdan qonun yoki modda raqami to'qima, ishonching komil bo'lmasa shuni ayt. " +
-    "Matnda markdown belgilarini (yulduzcha, panjara, pastki chiziq) ishlatma, ro'yxat uchun raqam yoki tire ishlat. Javob taxminan 250-450 so'z bo'lsin.";
+    "Faqat HTML teglaridan (<b>qalin</b>, <i>kursiv</i>) foydalanib asosiy sarlavhalar va modda raqamlarini ajratib ko'rsat. Markdown belgilarini (*, #, _) ishlatma. Javob taxminan 250-450 so'z bo'lsin.";
 
   const prevHistory = await getHistory(chatId);
   const userPrompt = `SOHA: ${selectedKey ? NAMES[selectedKey] : "Barcha kodekslar"} (O'zbekiston Respublikasi)\n\nMODDALAR:\n${ctxText}\n\nSAVOL: ${q}`;
@@ -292,7 +292,7 @@ async function reply2(ctx, text, kb = backKb()) {
   const parts = [];
   for (let i = 0; i < text.length; i += 3900) parts.push(text.slice(i, i + 3900));
   for (let i = 0; i < parts.length; i++)
-    await ctx.reply(parts[i], i === parts.length - 1 ? { reply_markup: kb } : {});
+    await ctx.reply(parts[i], { parse_mode: "HTML", ...(i === parts.length - 1 ? { reply_markup: kb } : {}) }).catch(() => ctx.reply(parts[i], i === parts.length - 1 ? { reply_markup: kb } : {}));
 }
 
 const showMenu = (ctx) => {
