@@ -69,14 +69,15 @@ function find(k, q, limit = 6) {
   return scored.slice(0, limit).map(([, num, text]) => ({ k, num, text }));
 }
 
-async function askAI(arts, q) {
+async function askAI(arts, q, selectedKey) {
   const ctxText = arts.length
     ? arts.map((a) => `[${NAMES[a.k]}, ${a.num}-modda]\n${a.text.slice(0, 3500)}`).join("\n\n---\n\n")
     : "(Bazadan mos modda topilmadi)";
   const sys =
     "Sen O'zbekiston qonunchiligi bo'yicha tajribali yuridik yordamchisan. Javobni o'zbek tilida (lotin yozuvida) ber. " +
     "Javob to'liq va amaliy bo'lsin va shu tartibda tuzilsin: 1) qisqa asosiy javob; 2) huquqiy asos (qaysi kodeksning qaysi moddasi va unda aynan nima deyilgan); 3) amaliy jihatlar (muddatlar, shartlar, istisnolar, kerakli hujjatlar, qadamlar); 4) kerak bo'lsa qisqa tavsiya. " +
-    "Avval berilgan modda matnlariga tayan. Ularda ma'lumot yetarli bo'lmasa yoki qonun o'zgargan bo'lishi mumkin bo'lsa, internetdan qidirib to'ldir (ustuvor manbalar: lex.uz, norma.uz, gov.uz va boshqa rasmiy saytlar). " +
+    "Avval berilgan modda matnlariga tayan. Ularda ma'lumot yetarli bo'lmasa yoki qonun o'zgargan bo'lishi mumkin bo'lsa, Google Search vositasidan foydalanib qidir. " +
+    "QIDIRUV QOIDASI (QAT'IY): Internetdan qidirganda qidiruv so'rovlariga ALBATTA `site:lex.uz OR site:sud.uz OR site:norma.uz OR site:gov.uz` operatorlarini qo'sh. Boshqa davlatlar qonunchiligi yoki norasmiy blog/forumlardan ASLO foydalanma. " +
     "Internetdan olingan ma'lumotni matnda alohida belgila va bazadagi modda matniga zid bo'lsa, buni ayt. " +
     "O'zingdan qonun yoki modda raqami to'qima, ishonching komil bo'lmasa shuni ayt. " +
     "Matnda markdown belgilarini (yulduzcha, panjara, pastki chiziq) ishlatma, ro'yxat uchun raqam yoki tire ishlat. Javob taxminan 250-450 so'z bo'lsin.";
@@ -84,7 +85,7 @@ async function askAI(arts, q) {
   const call = async (withSearch) => {
     const body = {
       systemInstruction: { parts: [{ text: sys }] },
-      contents: [{ role: "user", parts: [{ text: `MODDALAR:\n${ctxText}\n\nSAVOL: ${q}` }] }],
+      contents: [{ role: "user", parts: [{ text: `SOHA: ${selectedKey ? NAMES[selectedKey] : "Barcha kodekslar"} (O'zbekiston Respublikasi)\n\nMODDALAR:\n${ctxText}\n\nSAVOL: ${q}` }] }],
       generationConfig: { temperature: 0.3 },
     };
     if (withSearch) body.tools = [{ google_search: {} }];
@@ -106,8 +107,11 @@ async function askAI(arts, q) {
   }
   const cand = data.candidates?.[0];
   let text = cand?.content?.parts?.map((p) => p.text || "").join("") || "";
+  const allowed = ["lex.uz", "sud.uz", "norma.uz", "gov.uz", "regulation.gov.uz"];
   const srcs = [...new Set(
-    (cand?.groundingMetadata?.groundingChunks || []).map((c) => c.web?.title).filter(Boolean)
+    (cand?.groundingMetadata?.groundingChunks || [])
+      .map((c) => c.web?.title || "")
+      .filter((t) => allowed.some((d) => t.toLowerCase().includes(d)))
   )].slice(0, 4);
   if (text && srcs.length) text += "\n\n🌐 Internet manbalari: " + srcs.join(", ");
   return text;
@@ -225,7 +229,7 @@ async function handleQuery(ctx, text) {
     usage.set(ctx.chat.id, u);
     try {
       await ctx.api.sendChatAction(ctx.chat.id, "typing");
-      const ans = await askAI(arts, text);
+      const ans = await askAI(arts, text, k);
       if (ans) {
         return reply2(ctx, "🤖 " + ans + NOTE);
       }
