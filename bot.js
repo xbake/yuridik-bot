@@ -5,9 +5,14 @@ const http = require("http");
 const { Pool } = require("pg");
 
 const bot = new Bot(process.env.BOT_TOKEN);
-const GKEY = process.env.GEMINI_KEY;
+const GKEYS = (process.env.GEMINI_KEYS || process.env.GEMINI_KEY || "")
+  .split(",")
+  .map((x) => x.trim())
+  .filter(Boolean);
+const GROQ_KEY = process.env.GROQ_KEY || "";
+const OR_KEY = process.env.OPENROUTER_KEY || "";
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
-const DAILY = 20;
+const DAILY = 100;
 
 const pool = process.env.DATABASE_URL
   ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } })
@@ -118,6 +123,29 @@ function find(k, q, limit = 6) {
   return scored.slice(0, limit).map(([, num, text]) => ({ k, num, text }));
 }
 
+async function callOpenAICompat(url, apiKey, model, sys, history, userMsg, extraHeaders = {}) {
+  const messages = [
+    { role: "system", content: sys },
+    ...history.map((m) => ({
+      role: m.role === "model" ? "assistant" : "user",
+      content: m.parts.map((p) => p.text || "").join(""),
+    })),
+    { role: "user", content: userMsg },
+  ];
+  const r = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+      ...extraHeaders,
+    },
+    body: JSON.stringify({ model, messages, temperature: 0.3, max_tokens: 1200 }),
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(`${r.status}: ${data.error?.message || "xato"}`);
+  return data.choices?.[0]?.message?.content || "";
+}
+
 async function askAI(arts, q, selectedKey, chatId) {
   const ctxText = arts.length
     ? arts.map((a) => `[${NAMES[a.k]}, ${a.num}-modda]\n${a.text.slice(0, 3500)}`).join("\n\n---\n\n")
@@ -125,84 +153,112 @@ async function askAI(arts, q, selectedKey, chatId) {
   const sys =
     "Sen O'zbekiston qonunchiligi bo'yicha tajribali yuridik yordamchisan. Javobni o'zbek tilida (lotin yozuvida) ber. " +
     "Javob to'liq va amaliy bo'lsin va shu tartibda tuzilsin: 1) qisqa asosiy javob; 2) huquqiy asos (qaysi kodeksning qaysi moddasi va unda aynan nima deyilgan); 3) amaliy jihatlar (muddatlar, shartlar, istisnolar, kerakli hujjatlar, qadamlar); 4) kerak bo'lsa qisqa tavsiya. " +
-    "Avval berilgan modda matnlariga tayan. Ularda ma'lumot yetarli bo'lmasa yoki qonun o'zgargan bo'lishi mumkin bo'lsa, Google Search vositasidan foydalanib qidir. " +
-    "QIDIRUV QOIDASI (QAT'IY): Internetdan qidirganda qidiruv so'rovlariga ALBATTA `site:lex.uz OR site:sud.uz OR site:norma.uz OR site:gov.uz` operatorlarini qo'sh. Boshqa davlatlar qonunchiligi yoki norasmiy blog/forumlardan ASLO foydalanma. " +
-    "Internetdan olingan ma'lumotni matnda alohida belgila va bazadagi modda matniga zid bo'lsa, buni ayt. " +
-    "O'zingdan qonun yoki modda raqami to'qima, ishonching komil bo'lmasa shuni ayt. " +
+    "Avval berilgan modda matnlariga tayan. O'zingdan qonun yoki modda raqami to'qima, ishonching komil bo'lmasa shuni ayt. " +
     "Matnda markdown belgilarini (yulduzcha, panjara, pastki chiziq) ishlatma, ro'yxat uchun raqam yoki tire ishlat. Javob taxminan 250-450 so'z bo'lsin.";
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+
   const prevHistory = await getHistory(chatId);
-  const call = async (withSearch) => {
-    const body = {
-      systemInstruction: { parts: [{ text: sys }] },
-      contents: [
-        ...prevHistory,
-        {
-          role: "user",
-          parts: [
-            {
-              text: `SOHA: ${selectedKey ? NAMES[selectedKey] : "Barcha kodekslar"} (O'zbekiston Respublikasi)\n\nMODDALAR:\n${ctxText}\n\nSAVOL: ${q}`,
-            },
-          ],
-        },
-      ],
-      generationConfig: { temperature: 0.3 },
-    };
-    if (withSearch) body.tools = [{ google_search: {} }];
-    const r = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": GKEY },
-      body: JSON.stringify(body),
-    });
-    const data = await r.json();
-    if (!r.ok) throw new Error(`${r.status}: ${data.error?.message || "xato"}`);
-    return data;
-  };
-  let data;
-  try {
-    data = await call(arts.length === 0);
-  } catch (e) {
-    console.log("internet qidiruvi xato:", e.message);
-    data = await call(false);
+  const userPrompt = `SOHA: ${selectedKey ? NAMES[selectedKey] : "Barcha kodekslar"} (O'zbekiston Respublikasi)\n\nMODDALAR:\n${ctxText}\n\nSAVOL: ${q}`;
+  let text = "";
+
+  // 1. Barcha Gemini kalitlarni navbat bilan sinash
+  for (let i = 0; i < GKEYS.length && !text; i++) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+      const body = {
+        systemInstruction: { parts: [{ text: sys }] },
+        contents: [...prevHistory, { role: "user", parts: [{ text: userPrompt }] }],
+        generationConfig: { temperature: 0.3 },
+      };
+      const r = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": GKEYS[i] },
+        body: JSON.stringify(body),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(`${r.status}: ${data.error?.message || "xato"}`);
+      text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
+    } catch (e) {
+      console.log(`Gemini[${i + 1}] xato:`, e.message);
+    }
   }
-  const cand = data.candidates?.[0];
-  let text = cand?.content?.parts?.map((p) => p.text || "").join("") || "";
+
+  // 2. Zaxira: Groq (Llama 3.3 70B)
+  if (!text && GROQ_KEY) {
+    try {
+      text = await callOpenAICompat(
+        "https://api.groq.com/openai/v1/chat/completions",
+        GROQ_KEY,
+        "llama-3.3-70b-versatile",
+        sys,
+        prevHistory,
+        userPrompt
+      );
+    } catch (e) {
+      console.log("Groq xato:", e.message);
+    }
+  }
+
+  // 3. Zaxira: OpenRouter (bepul modellar)
+  if (!text && OR_KEY) {
+    try {
+      text = await callOpenAICompat(
+        "https://openrouter.ai/api/v1/chat/completions",
+        OR_KEY,
+        "openrouter/free",
+        sys,
+        prevHistory,
+        userPrompt,
+        { "HTTP-Referer": "https://lex.uz", "X-Title": "Yuridik Bot" }
+      );
+    } catch (e) {
+      console.log("OpenRouter xato:", e.message);
+    }
+  }
+
   if (text) {
     const updated = [...prevHistory, { role: "user", parts: [{ text: q }] }, { role: "model", parts: [{ text }] }];
     await saveHistory(chatId, updated);
   }
-  const allowed = ["lex.uz", "sud.uz", "norma.uz", "gov.uz", "regulation.gov.uz"];
-  const srcs = [
-    ...new Set(
-      (cand?.groundingMetadata?.groundingChunks || [])
-        .map((c) => c.web?.title || "")
-        .filter((t) => allowed.some((d) => t.toLowerCase().includes(d)))
-    ),
-  ].slice(0, 4);
-  if (text && srcs.length) text += "\n\n🌐 Internet manbalari: " + srcs.join(", ");
   return text;
 }
 
 async function expandQuery(q) {
-  const body = {
-    systemInstruction: {
-      parts: [
-        {
-          text:
-            "Savolni O'zbekiston kodekslarida qidirish uchun 6-10 ta kalit so'zga aylantir. Qonun matnida uchraydigan rasmiy atamalarni ishlat (masalan, ishdan bo'shatish o'rniga mehnat shartnomasini bekor qilish). Faqat so'zlarni probel bilan ajratib, lotin yozuvida yoz. Boshqa hech narsa yozma.",
-        },
-      ],
-    },
-    contents: [{ role: "user", parts: [{ text: q }] }],
-  };
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": GKEY },
-    body: JSON.stringify(body),
-  });
-  const data = await r.json();
-  if (!r.ok) throw new Error(`${r.status}: ${data.error?.message || "xato"}`);
-  return (data.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") || "").slice(0, 300);
+  const sys =
+    "Savolni O'zbekiston kodekslarida qidirish uchun 6-10 ta kalit so'zga aylantir. Qonun matnida uchraydigan rasmiy atamalarni ishlat. Faqat so'zlarni probel bilan ajratib, lotin yozuvida yoz. Boshqa hech narsa yozma.";
+
+  for (const key of GKEYS) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: sys }] },
+          contents: [{ role: "user", parts: [{ text: q }] }],
+        }),
+      });
+      const data = await r.json();
+      if (r.ok) {
+        const res = data.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") || "";
+        if (res) return res.slice(0, 300);
+      }
+    } catch {}
+  }
+
+  if (GROQ_KEY) {
+    try {
+      const res = await callOpenAICompat(
+        "https://api.groq.com/openai/v1/chat/completions",
+        GROQ_KEY,
+        "llama-3.1-8b-instant",
+        sys,
+        [],
+        q
+      );
+      if (res) return res.slice(0, 300);
+    } catch {}
+  }
+
+  return "";
 }
 
 const MAIN = new Keyboard()
@@ -269,7 +325,7 @@ async function handleQuery(ctx, text) {
     return ctx.reply(`${q}-modda topilmadi. Raqamni tekshiring.`, { reply_markup: backKb() });
 
   let search = text;
-  if (GKEY) {
+  if (GKEYS.length || GROQ_KEY || OR_KEY) {
     try {
       await ctx.api.sendChatAction(ctx.chat.id, "typing");
       const extra = await expandQuery(text);
@@ -280,7 +336,7 @@ async function handleQuery(ctx, text) {
   }
   const arts = [];
   for (const kk of keys) arts.push(...find(kk, search, k ? 7 : 3));
-  if (!arts.length && !GKEY)
+  if (!arts.length && !GKEYS.length && !GROQ_KEY && !OR_KEY)
     return ctx.reply(
       "Mos modda topilmadi. Savolni kalit so'zlar bilan yozing (masalan: ishdan bo'shatish, ta'til, ijara).",
       { reply_markup: backKb() }
@@ -293,7 +349,7 @@ async function handleQuery(ctx, text) {
     u.n = 0;
   }
 
-  if (GKEY && u.n < DAILY) {
+  if ((GKEYS.length || GROQ_KEY || OR_KEY) && u.n < DAILY) {
     u.n++;
     usage.set(ctx.chat.id, u);
     try {
