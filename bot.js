@@ -35,6 +35,7 @@ for (const key of Object.keys(NAMES)) {
 const NOTE = "\n\n⚠️ Umumiy ma'lumot, yuridik maslahat emas. Rasmiy matnni lex.uz'da tekshiring.";
 const selected = new Map();
 const usage = new Map();
+const history = new Map();
 
 function stem(w) {
   w = w.replace(/(lardan|larning|larni|larga|lari|dan|ning|ni|ga|da|ka|qa|lar|ish|ini|ing|i)$/, "");
@@ -69,7 +70,7 @@ function find(k, q, limit = 6) {
   return scored.slice(0, limit).map(([, num, text]) => ({ k, num, text }));
 }
 
-async function askAI(arts, q, selectedKey) {
+async function askAI(arts, q, selectedKey, chatId) {
   const ctxText = arts.length
     ? arts.map((a) => `[${NAMES[a.k]}, ${a.num}-modda]\n${a.text.slice(0, 3500)}`).join("\n\n---\n\n")
     : "(Bazadan mos modda topilmadi)";
@@ -85,7 +86,10 @@ async function askAI(arts, q, selectedKey) {
   const call = async (withSearch) => {
     const body = {
       systemInstruction: { parts: [{ text: sys }] },
-      contents: [{ role: "user", parts: [{ text: `SOHA: ${selectedKey ? NAMES[selectedKey] : "Barcha kodekslar"} (O'zbekiston Respublikasi)\n\nMODDALAR:\n${ctxText}\n\nSAVOL: ${q}` }] }],
+      contents: [
+        ...(history.get(chatId) || []),
+        { role: "user", parts: [{ text: `SOHA: ${selectedKey ? NAMES[selectedKey] : "Barcha kodekslar"} (O'zbekiston Respublikasi)\n\nMODDALAR:\n${ctxText}\n\nSAVOL: ${q}` }] }
+      ],
       generationConfig: { temperature: 0.3 },
     };
     if (withSearch) body.tools = [{ google_search: {} }];
@@ -113,6 +117,12 @@ async function askAI(arts, q, selectedKey) {
       .map((c) => c.web?.title || "")
       .filter((t) => allowed.some((d) => t.toLowerCase().includes(d)))
   )].slice(0, 4);
+  if (text) {
+    const h = history.get(chatId) || [];
+    h.push({ role: "user", parts: [{ text: q }] });
+    h.push({ role: "model", parts: [{ text: text }] });
+    history.set(chatId, h.slice(-6));
+  }
   if (text && srcs.length) text += "\n\n🌐 Internet manbalari: " + srcs.join(", ");
   return text;
 }
@@ -229,7 +239,7 @@ async function handleQuery(ctx, text) {
     usage.set(ctx.chat.id, u);
     try {
       await ctx.api.sendChatAction(ctx.chat.id, "typing");
-      const ans = await askAI(arts, text, k);
+      const ans = await askAI(arts, text, k, ctx.chat.id);
       if (ans) {
         return reply2(ctx, "🤖 " + ans + NOTE);
       }
@@ -248,6 +258,7 @@ async function handleQuery(ctx, text) {
 }
 
 bot.command("start", async (ctx) => {
+  history.delete(ctx.chat.id);
   await ctx.reply(
     `Salom, ${ctx.from?.first_name || "do'stim"}! 👋\n\n` +
       "Men O'zbekiston kodekslari bo'yicha yordamchi botman.\n\n" +
@@ -271,6 +282,7 @@ bot.on("callback_query:data", async (ctx) => {
   if (d === "examples") return showExamples(ctx);
   if (d === "all") {
     selected.delete(ctx.chat.id);
+    history.delete(ctx.chat.id);
     return ctx.reply("🔍 Barcha kodekslar bo'ylab qidiraman. Modda raqami yoki savol yozing.", { reply_markup: MAIN });
   }
   if (d.startsWith("ex:")) {
@@ -287,6 +299,7 @@ bot.on("callback_query:data", async (ctx) => {
   }
   if (KODEKS[d]) {
     selected.set(ctx.chat.id, d);
+    history.delete(ctx.chat.id);
     return ctx.reply(
       `✅ ${NAMES[d]} tanlandi.\nModda raqamini (masalan: 77) yoki savol yozing.`,
       { reply_markup: backKb() }
