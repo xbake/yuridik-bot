@@ -1,6 +1,8 @@
-const { Bot, InlineKeyboard } = require("grammy");
+const { Bot, InlineKeyboard, Keyboard, webhookCallback } = require("grammy");
 const fs = require("fs");
 const path = require("path");
+const http = require("http");
+
 const bot = new Bot(process.env.BOT_TOKEN);
 const GKEY = process.env.GEMINI_KEY;
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
@@ -34,17 +36,6 @@ const NOTE = "\n\n⚠️ Umumiy ma'lumot, yuridik maslahat emas. Rasmiy matnni l
 const selected = new Map();
 const usage = new Map();
 
-const menu = () => {
-  const kb = new InlineKeyboard();
-  Object.keys(KODEKS).forEach((k) => kb.text(NAMES[k], k).row());
-  return kb;
-};
-
-async function send(ctx, text) {
-  for (let i = 0; i < text.length; i += 3900)
-    await ctx.reply(text.slice(i, i + 3900));
-}
-
 function stem(w) {
   w = w.replace(/(lardan|larning|larni|larga|lari|dan|ning|ni|ga|da|ka|qa|lar|ish|ini|ing|i)$/, "");
   return w.length > 7 ? w.slice(0, 7) : w;
@@ -75,12 +66,12 @@ function find(k, q, limit = 6) {
     if (s > 0) scored.push([s, num, a.text]);
   }
   scored.sort((x, y) => y[0] - x[0]);
-  return scored.slice(0, limit).map(([, num, text]) => ({ num, text }));
+  return scored.slice(0, limit).map(([, num, text]) => ({ k, num, text }));
 }
 
-async function askAI(k, q, arts) {
+async function askAI(arts, q) {
   const ctxText = arts
-    .map((a) => `[${NAMES[a.k || k]}, ${a.num}-modda]\n${a.text.slice(0, 3000)}`)
+    .map((a) => `[${NAMES[a.k]}, ${a.num}-modda]\n${a.text.slice(0, 3000)}`)
     .join("\n\n---\n\n");
   const body = {
     systemInstruction: {
@@ -101,7 +92,8 @@ async function askAI(k, q, arts) {
   );
   const data = await r.json();
   if (!r.ok) throw new Error(`${r.status}: ${data.error?.message || "xato"}`);
-  return data.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") || const { Keyboard } = require("grammy");
+  return data.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") || "";
+}
 
 const MAIN = new Keyboard()
   .text("📚 Kodekslar").text("💡 Namunalar").row()
@@ -124,14 +116,6 @@ const HELP =
   "📚 «Kodekslar» tugmasi bilan bitta kodeksni tanlashingiz mumkin. Tanlamasangiz, bot hammasidan qidiradi.\n\n" +
   "Buyruqlar: /start, /menu, /help\n\n" +
   "⚠️ Javoblar umumiy ma'lumot, yuridik maslahat emas. Rasmiy matnni lex.uz'da tekshiring.";
-
-bot.api
-  .setMyCommands([
-    { command: "start", description: "Botni boshlash" },
-    { command: "menu", description: "Kodekslar menyusi" },
-    { command: "help", description: "Yordam" },
-  ])
-  .catch(() => {});
 
 bot.catch((e) => console.log("xato:", e.error?.message || e));
 
@@ -175,8 +159,7 @@ async function handleQuery(ctx, text) {
     return ctx.reply(`${q}-modda topilmadi. Raqamni tekshiring.`, { reply_markup: backKb() });
 
   const arts = [];
-  for (const kk of keys)
-    for (const a of find(kk, text, k ? 6 : 2)) arts.push({ ...a, k: kk });
+  for (const kk of keys) arts.push(...find(kk, text, k ? 6 : 2));
   if (!arts.length)
     return ctx.reply(
       "Mos modda topilmadi. Savolni kalit so'zlar bilan yozing (masalan: ishdan bo'shatish, ta'til, ijara).",
@@ -192,7 +175,7 @@ async function handleQuery(ctx, text) {
     usage.set(ctx.chat.id, u);
     try {
       await ctx.api.sendChatAction(ctx.chat.id, "typing");
-      const ans = await askAI(k || arts[0].k, text, arts);
+      const ans = await askAI(arts, text);
       if (ans) {
         const list = arts.map((a) => `${NAMES[a.k]} ${a.num}`).join("; ");
         return reply2(ctx, "🤖 " + ans + `\n\n📎 Ko'rilgan moddalar: ${list}\nTo'liq matn uchun raqamini yozing.` + NOTE);
@@ -262,11 +245,14 @@ bot.on("message:text", async (ctx) => {
   await handleQuery(ctx, t);
 });
 
-;
-});
+bot.api
+  .setMyCommands([
+    { command: "start", description: "Botni boshlash" },
+    { command: "menu", description: "Kodekslar menyusi" },
+    { command: "help", description: "Yordam" },
+  ])
+  .catch(() => {});
 
-const http = require("http");
-const { webhookCallback } = require("grammy");
 const PORT = process.env.PORT || 3000;
 const PUBLIC_URL = process.env.RENDER_EXTERNAL_URL;
 if (PUBLIC_URL) {
