@@ -18,13 +18,41 @@ const pool = process.env.DATABASE_URL
   ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } })
   : null;
 
+const ADMIN_ID = Number(process.env.ADMIN_ID || 0);
+
 if (pool) {
   pool
     .query(
-      "CREATE TABLE IF NOT EXISTS chat_history (chat_id BIGINT PRIMARY KEY, messages JSONB NOT NULL, updated_at TIMESTAMPTZ DEFAULT NOW())"
+      `CREATE TABLE IF NOT EXISTS chat_history (chat_id BIGINT PRIMARY KEY, messages JSONB NOT NULL, updated_at TIMESTAMPTZ DEFAULT NOW());
+       CREATE TABLE IF NOT EXISTS bot_users (
+         chat_id BIGINT PRIMARY KEY,
+         first_name TEXT,
+         username TEXT,
+         msg_count INT DEFAULT 0,
+         joined_at TIMESTAMPTZ DEFAULT NOW(),
+         last_active TIMESTAMPTZ DEFAULT NOW()
+       );`
     )
-    .then(() => console.log("Postgres xotira tayyor"))
+    .then(() => console.log("Postgres xotira va statistika tayyor"))
     .catch((e) => console.log("DB xato:", e.message));
+}
+
+async function trackUser(ctx, isQuestion = false) {
+  if (!pool || !ctx.from) return;
+  try {
+    await pool.query(
+      `INSERT INTO bot_users (chat_id, first_name, username, msg_count, joined_at, last_active)
+       VALUES ($1, $2, $3, $4, NOW(), NOW())
+       ON CONFLICT (chat_id) DO UPDATE SET
+         first_name = EXCLUDED.first_name,
+         username = EXCLUDED.username,
+         msg_count = bot_users.msg_count + $4,
+         last_active = NOW()`,
+      [ctx.chat.id, ctx.from.first_name || "", ctx.from.username || "", isQuestion ? 1 : 0]
+    );
+  } catch (e) {
+    console.log("Track xato:", e.message);
+  }
 }
 
 const NAMES = {
@@ -309,6 +337,7 @@ const showExamples = (ctx) => {
 };
 
 async function handleQuery(ctx, text) {
+  await trackUser(ctx, true);
   const k = selected.get(ctx.chat.id);
   const q = norm(text).replace(/-?\s*modda/, "").trim();
   const keys = k ? [k] : Object.keys(KODEKS);
@@ -375,6 +404,7 @@ async function handleQuery(ctx, text) {
 }
 
 bot.command("start", async (ctx) => {
+  await trackUser(ctx, false);
   await clearHistory(ctx.chat.id);
   await ctx.reply(
     `Salom, ${ctx.from?.first_name || "do'stim"}! 👋\n\n` +
@@ -388,6 +418,34 @@ bot.command("start", async (ctx) => {
 });
 bot.command("menu", showMenu);
 bot.command("help", (ctx) => ctx.reply(HELP, { reply_markup: MAIN }));
+bot.command("stats", async (ctx) => {
+  if (ADMIN_ID && ctx.from?.id !== ADMIN_ID) return;
+  if (!pool) return ctx.reply("Postgres ulanmagan.");
+  try {
+    const total = await pool.query("SELECT COUNT(*) AS users, COALESCE(SUM(msg_count), 0) AS msgs FROM bot_users");
+    const today = await pool.query("SELECT COUNT(*) AS active_today FROM bot_users WHERE last_active >= NOW() - INTERVAL '24 hours'");
+    const top = await pool.query("SELECT first_name, username, msg_count FROM bot_users ORDER BY last_active DESC LIMIT 10");
+
+    const uCount = total.rows[0].users;
+    const mCount = total.rows[0].msgs;
+    const tCount = today.rows[0].active_today;
+
+    const list = top.rows
+      .map((r, i) => `${i + 1}. ${r.first_name || "Foydalanuvchi"} ${r.username ? "(@" + r.username + ")" : ""} — ${r.msg_count} ta savol`)
+      .join("\n");
+
+    const report =
+      `📊 <b>Bot statistikasi</b>\n\n` +
+      `👥 Jami foydalanuvchilar: <b>${uCount}</b>\n` +
+      `🔥 So'nggi 24 soatda faol: <b>${tCount}</b>\n` +
+      `💬 Jami berilgan savollar: <b>${mCount}</b>\n\n` +
+      `🕒 <b>Oxirgi faol foydalanuvchilar:</b>\n${list || "Hali ma'lumot yo'q"}`;
+
+    await ctx.reply(report, { parse_mode: "HTML" });
+  } catch (e) {
+    await ctx.reply("Statistika xatosi: " + e.message);
+  }
+});
 bot.hears("📚 Kodekslar", showMenu);
 bot.hears("💡 Namunalar", showExamples);
 bot.hears("🧹 Yangi suhbat", async (ctx) => {
