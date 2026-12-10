@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const http = require("http");
 const { Pool } = require("pg");
+const { Document, Packer, Paragraph, TextRun, AlignmentType } = require("docx");
 
 const bot = new Bot(process.env.BOT_TOKEN);
 const GKEYS = (process.env.GEMINI_KEYS || process.env.GEMINI_KEY || "")
@@ -82,6 +83,80 @@ for (const key of Object.keys(NAMES)) {
 const NOTE = "\n\n───────────────\n⚖️ <i>Umumiy ma'lumot, yuridik maslahat emas. Rasmiy matnni lex.uz'da tekshiring.</i>";
 const selected = new Map();
 const docMode = new Map();
+
+async function buildDocxBuffer(title, rawText) {
+  const lines = rawText.split(/\r?\n/);
+  const children = [
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 240 },
+      children: [
+        new TextRun({
+          text: title.toUpperCase(),
+          bold: true,
+          font: "Times New Roman",
+          size: 30, // 15 pt
+        }),
+      ],
+    }),
+  ];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      children.push(new Paragraph({ spacing: { after: 120 }, children: [] }));
+      continue;
+    }
+    const isHeader =
+      /^(ARIZA|SHIKOYAT|DA'VO ARIZASI|SHARTNOMA|TUSHUNTIRISH XATI|ILOVA|SO'RAYMAN|TALAB QILAMAN)/i.test(trimmed) ||
+      /^[0-9]+\.[0-9]*\s+[A-ZА-ЯЎҚҒҲ]/.test(trimmed);
+
+    children.push(
+      new Paragraph({
+        alignment: isHeader ? AlignmentType.CENTER : AlignmentType.JUSTIFIED,
+        spacing: { after: 140, line: 276 }, // 1.15 qator oralig'i
+        children: [
+          new TextRun({
+            text: trimmed,
+            bold: isHeader,
+            font: "Times New Roman",
+            size: 28, // 14 pt rasmiy hujjat shrifti
+          }),
+        ],
+      })
+    );
+  }
+
+  children.push(
+    new Paragraph({
+      spacing: { before: 300 },
+      children: [
+        new TextRun({
+          text: "Eslatma: Kvadrat qavslar [ ... ] ichidagi joylarni o'z shaxsiy ma'lumotlaringiz bilan to'ldiring.",
+          italics: true,
+          color: "666666",
+          font: "Times New Roman",
+          size: 22, // 11 pt
+        }),
+      ],
+    })
+  );
+
+  const doc = new Document({
+    sections: [
+      {
+        properties: {
+          page: {
+            margin: { top: 1134, right: 850, bottom: 1134, left: 1701 }, // Yuqori/past 2sm, o'ng 1.5sm, chap 3sm (GOST standarti)
+          },
+        },
+        children,
+      },
+    ],
+  });
+
+  return await Packer.toBuffer(doc);
+}
 
 const DOC_TYPES = {
   ariza: "Ariza",
@@ -599,9 +674,9 @@ bot.on("message:text", async (ctx) => {
     }
     const kb = new InlineKeyboard().text("📝 Yana hujjat tuzish", "docmenu").text("📚 Kodekslar", "menu");
     await reply2(ctx, `📄 <b>Tayyor ${DOC_TYPES[activeDoc]} shabloni:</b>\n\n${docText}` + NOTE, kb);
-    const fileBuf = Buffer.from(docText, "utf8");
-    return ctx.replyWithDocument(new InputFile(fileBuf, `${activeDoc}_shablon.txt`), {
-      caption: `📎 ${DOC_TYPES[activeDoc]} tayyor matn fayli (kvadrat qavslar ichidagi joylarni o'z ma'lumotlaringiz bilan to'ldiring).`,
+    const docxBuf = await buildDocxBuffer(DOC_TYPES[activeDoc], docText);
+    return ctx.replyWithDocument(new InputFile(docxBuf, `${activeDoc}_shablon.docx`), {
+      caption: `📘 ${DOC_TYPES[activeDoc]} (Microsoft Word .docx, Times New Roman 14 pt). Kvadrat qavslar [ ... ] ichidagi joylarni to'ldirib chop etishingiz mumkin.`,
     });
   }
   await handleQuery(ctx, t);
