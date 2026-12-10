@@ -6,7 +6,7 @@ const { Pool } = require("pg");
 
 const bot = new Bot(process.env.BOT_TOKEN);
 const GKEY = process.env.GEMINI_KEY;
-const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+const MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 const DAILY = 20;
 
 const pool = process.env.DATABASE_URL
@@ -160,7 +160,7 @@ async function askAI(arts, q, selectedKey, chatId) {
   };
   let data;
   try {
-    data = await call(true);
+    data = await call(arts.length === 0);
   } catch (e) {
     console.log("internet qidiruvi xato:", e.message);
     data = await call(false);
