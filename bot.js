@@ -95,6 +95,29 @@ async function askAI(arts, q) {
   return data.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") || "";
 }
 
+async function expandQuery(q) {
+  const body = {
+    systemInstruction: {
+      parts: [{
+        text:
+          "Savolni O'zbekiston kodekslarida qidirish uchun 6-10 ta kalit so'zga aylantir. Qonun matnida uchraydigan rasmiy atamalarni ishlat (masalan, ishdan bo'shatish o'rniga mehnat shartnomasini bekor qilish). Faqat so'zlarni probel bilan ajratib, lotin yozuvida yoz. Boshqa hech narsa yozma.",
+      }],
+    },
+    contents: [{ role: "user", parts: [{ text: q }] }],
+  };
+  const r = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": GKEY },
+      body: JSON.stringify(body),
+    }
+  );
+  const data = await r.json();
+  if (!r.ok) throw new Error(`${r.status}: ${data.error?.message || "xato"}`);
+  return (data.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") || "").slice(0, 300);
+}
+
 const MAIN = new Keyboard()
   .text("📚 Kodekslar").text("💡 Namunalar").row()
   .text("ℹ️ Yordam")
@@ -102,7 +125,7 @@ const MAIN = new Keyboard()
   .persistent();
 
 const EXAMPLES = [
-  ["Ishdan bo'shatish asoslari", "Xodimni ishdan bo'shatish asoslari qanday?"],
+  ["Ishdan bo'shatish asoslari", "Mehnat shartnomasini bekor qilish asoslari qanday?"],
   ["Yillik mehnat ta'tili", "Yillik asosiy mehnat ta'tili necha kun?"],
   ["Sinov muddati", "Sinov muddati qancha bo'lishi mumkin?"],
   ["Ijara shartnomasi", "Ijara shartnomasi qanday tuziladi?"],
@@ -158,8 +181,18 @@ async function handleQuery(ctx, text) {
   if (/^\d+(-\d+)?$/.test(q))
     return ctx.reply(`${q}-modda topilmadi. Raqamni tekshiring.`, { reply_markup: backKb() });
 
+  let search = text;
+  if (GKEY) {
+    try {
+      await ctx.api.sendChatAction(ctx.chat.id, "typing");
+      const extra = await expandQuery(text);
+      if (extra) search = text + " " + extra;
+    } catch (e) {
+      console.log("kalit so'z xato:", e.message);
+    }
+  }
   const arts = [];
-  for (const kk of keys) arts.push(...find(kk, text, k ? 6 : 2));
+  for (const kk of keys) arts.push(...find(kk, search, k ? 7 : 3));
   if (!arts.length)
     return ctx.reply(
       "Mos modda topilmadi. Savolni kalit so'zlar bilan yozing (masalan: ishdan bo'shatish, ta'til, ijara).",
