@@ -80,7 +80,7 @@ function find(k, q, limit = 6) {
 
 async function askAI(k, q, arts) {
   const ctxText = arts
-    .map((a) => `[${NAMES[k]}, ${a.num}-modda]\n${a.text.slice(0, 3000)}`)
+    .map((a) => `[${NAMES[a.k || k]}, ${a.num}-modda]\n${a.text.slice(0, 3000)}`)
     .join("\n\n---\n\n");
   const body = {
     systemInstruction: {
@@ -101,35 +101,87 @@ async function askAI(k, q, arts) {
   );
   const data = await r.json();
   if (!r.ok) throw new Error(`${r.status}: ${data.error?.message || "xato"}`);
-  return data.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") || "";
+  return data.candidates?.[0]?.content?.parts?.map((p) => p.text).join("") || const { Keyboard } = require("grammy");
+
+const MAIN = new Keyboard()
+  .text("📚 Kodekslar").text("💡 Namunalar").row()
+  .text("ℹ️ Yordam")
+  .resized()
+  .persistent();
+
+const EXAMPLES = [
+  ["Ishdan bo'shatish asoslari", "Xodimni ishdan bo'shatish asoslari qanday?"],
+  ["Yillik mehnat ta'tili", "Yillik asosiy mehnat ta'tili necha kun?"],
+  ["Sinov muddati", "Sinov muddati qancha bo'lishi mumkin?"],
+  ["Ijara shartnomasi", "Ijara shartnomasi qanday tuziladi?"],
+  ["Javobgarlik yoshi", "Jinoyat javobgarligi necha yoshdan boshlanadi?"],
+];
+
+const HELP =
+  "ℹ️ Yordam\n\n" +
+  "📌 Modda raqamini yozing: 77 yoki 358-1\n" +
+  "💬 Yoki savol bering: «Ishdan bo'shatish asoslari qanday?»\n" +
+  "📚 «Kodekslar» tugmasi bilan bitta kodeksni tanlashingiz mumkin. Tanlamasangiz, bot hammasidan qidiradi.\n\n" +
+  "Buyruqlar: /start, /menu, /help\n\n" +
+  "⚠️ Javoblar umumiy ma'lumot, yuridik maslahat emas. Rasmiy matnni lex.uz'da tekshiring.";
+
+bot.api
+  .setMyCommands([
+    { command: "start", description: "Botni boshlash" },
+    { command: "menu", description: "Kodekslar menyusi" },
+    { command: "help", description: "Yordam" },
+  ])
+  .catch(() => {});
+
+bot.catch((e) => console.log("xato:", e.error?.message || e));
+
+const backKb = () =>
+  new InlineKeyboard().text("📚 Kodekslar", "menu").text("💡 Namunalar", "examples");
+
+async function reply2(ctx, text, kb = backKb()) {
+  const parts = [];
+  for (let i = 0; i < text.length; i += 3900) parts.push(text.slice(i, i + 3900));
+  for (let i = 0; i < parts.length; i++)
+    await ctx.reply(parts[i], i === parts.length - 1 ? { reply_markup: kb } : {});
 }
 
-bot.command("start", (ctx) =>
-  ctx.reply("Kodeksni tanlang:", { reply_markup: menu() })
-);
+const showMenu = (ctx) => {
+  const kb = new InlineKeyboard();
+  Object.keys(KODEKS).forEach((k) => kb.text("📕 " + NAMES[k], k).row());
+  kb.text("🔍 Hammasidan qidirish", "all");
+  return ctx.reply("Qaysi kodeks bo'yicha qidiramiz?", { reply_markup: kb });
+};
 
-bot.on("callback_query:data", async (ctx) => {
-  const k = ctx.callbackQuery.data;
-  await ctx.answerCallbackQuery();
-  if (!KODEKS[k]) return;
-  selected.set(ctx.chat.id, k);
-  await ctx.reply(
-    `${NAMES[k]} tanlandi.\nModda raqamini yozing (masalan: 77 yoki 358-1) yoki savol bering.\nBoshqa kodeks: /start`
-  );
-});
+const showExamples = (ctx) => {
+  const kb = new InlineKeyboard();
+  EXAMPLES.forEach(([label], i) => kb.text(label, "ex:" + i).row());
+  return ctx.reply("💡 Namunalardan birini bosing:", { reply_markup: kb });
+};
 
-bot.on("message:text", async (ctx) => {
+async function handleQuery(ctx, text) {
   const k = selected.get(ctx.chat.id);
-  if (!k) return ctx.reply("Avval kodeksni tanlang:", { reply_markup: menu() });
-
-  const text = ctx.message.text.trim();
   const q = norm(text).replace(/-?\s*modda/, "").trim();
-  const moddalar = KODEKS[k];
+  const keys = k ? [k] : Object.keys(KODEKS);
 
-  if (moddalar[q]) return send(ctx, moddalar[q].text + NOTE);
+  const hit = keys.filter((kk) => KODEKS[kk][q]);
+  if (hit.length === 1)
+    return reply2(ctx, `📖 ${NAMES[hit[0]]}\n\n${KODEKS[hit[0]][q].text}` + NOTE);
+  if (hit.length > 1) {
+    const kb = new InlineKeyboard();
+    hit.forEach((kk) => kb.text(`${NAMES[kk]}, ${q}-modda`, `art:${kk}:${q}`).row());
+    return ctx.reply(`${q}-modda bir nechta kodeksda bor. Qaysi biri?`, { reply_markup: kb });
+  }
+  if (/^\d+(-\d+)?$/.test(q))
+    return ctx.reply(`${q}-modda topilmadi. Raqamni tekshiring.`, { reply_markup: backKb() });
 
-  const arts = find(k, text);
-  if (!arts.length) return ctx.reply("Mos modda topilmadi. Savolni boshqacha yozib ko'ring.");
+  const arts = [];
+  for (const kk of keys)
+    for (const a of find(kk, text, k ? 6 : 2)) arts.push({ ...a, k: kk });
+  if (!arts.length)
+    return ctx.reply(
+      "Mos modda topilmadi. Savolni kalit so'zlar bilan yozing (masalan: ishdan bo'shatish, ta'til, ijara).",
+      { reply_markup: backKb() }
+    );
 
   const today = new Date().toDateString();
   const u = usage.get(ctx.chat.id) || { day: today, n: 0 };
@@ -139,22 +191,78 @@ bot.on("message:text", async (ctx) => {
     u.n++;
     usage.set(ctx.chat.id, u);
     try {
-      await ctx.replyWithChatAction("typing");
-      const ans = await askAI(k, text, arts);
+      await ctx.api.sendChatAction(ctx.chat.id, "typing");
+      const ans = await askAI(k || arts[0].k, text, arts);
       if (ans) {
-        const list = arts.map((a) => a.num).join(", ");
-        return send(ctx, ans + `\n\nKo'rilgan moddalar: ${list}. To'liq matn uchun raqamini yozing.` + NOTE);
+        const list = arts.map((a) => `${NAMES[a.k]} ${a.num}`).join("; ");
+        return reply2(ctx, "🤖 " + ans + `\n\n📎 Ko'rilgan moddalar: ${list}\nTo'liq matn uchun raqamini yozing.` + NOTE);
       }
     } catch (e) {
       console.log("AI xato:", e.message);
     }
   }
-  await send(
+  return reply2(
     ctx,
     "Mos moddalar:\n\n" +
-      arts.map((a) => `${a.num}-modda: ${a.text.split("\n")[0].slice(0, 80)}`).join("\n") +
+      arts.map((a) => `${NAMES[a.k]}, ${a.num}-modda: ${a.text.split("\n")[0].slice(0, 80)}`).join("\n") +
       "\n\nTo'liq ko'rish uchun raqamini yozing."
   );
+}
+
+bot.command("start", async (ctx) => {
+  await ctx.reply(
+    `Salom, ${ctx.from?.first_name || "do'stim"}! 👋\n\n` +
+      "Men O'zbekiston kodekslari bo'yicha yordamchi botman.\n\n" +
+      "📌 Modda raqamini yozing: 77 yoki 358-1\n" +
+      "💬 Yoki savol bering: «Ishdan bo'shatish asoslari qanday?»\n\n" +
+      "Pastdagi tugmalar doim ko'rinib turadi 👇",
+    { reply_markup: MAIN }
+  );
+  await showMenu(ctx);
+});
+bot.command("menu", showMenu);
+bot.command("help", (ctx) => ctx.reply(HELP, { reply_markup: MAIN }));
+bot.hears("📚 Kodekslar", showMenu);
+bot.hears("💡 Namunalar", showExamples);
+bot.hears("ℹ️ Yordam", (ctx) => ctx.reply(HELP, { reply_markup: MAIN }));
+
+bot.on("callback_query:data", async (ctx) => {
+  const d = ctx.callbackQuery.data;
+  await ctx.answerCallbackQuery();
+  if (d === "menu") return showMenu(ctx);
+  if (d === "examples") return showExamples(ctx);
+  if (d === "all") {
+    selected.delete(ctx.chat.id);
+    return ctx.reply("🔍 Barcha kodekslar bo'ylab qidiraman. Modda raqami yoki savol yozing.", { reply_markup: MAIN });
+  }
+  if (d.startsWith("ex:")) {
+    const ex = EXAMPLES[Number(d.slice(3))];
+    if (!ex) return;
+    await ctx.reply("❓ " + ex[1]);
+    return handleQuery(ctx, ex[1]);
+  }
+  if (d.startsWith("art:")) {
+    const [, kk, num] = d.split(":");
+    const art = KODEKS[kk]?.[num];
+    if (art) return reply2(ctx, `📖 ${NAMES[kk]}\n\n${art.text}` + NOTE);
+    return;
+  }
+  if (KODEKS[d]) {
+    selected.set(ctx.chat.id, d);
+    return ctx.reply(
+      `✅ ${NAMES[d]} tanlandi.\nModda raqamini (masalan: 77) yoki savol yozing.`,
+      { reply_markup: backKb() }
+    );
+  }
+});
+
+bot.on("message:text", async (ctx) => {
+  const t = ctx.message.text.trim();
+  if (t.startsWith("/")) return;
+  await handleQuery(ctx, t);
+});
+
+;
 });
 
 const http = require("http");
