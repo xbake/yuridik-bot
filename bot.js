@@ -1091,7 +1091,7 @@ if (PUBLIC_URL) {
         res.end("ok");
       })
       .listen(PORT, async () => {
-        await bot.api.setWebhook(PUBLIC_URL + "/webhook", SECRET ? { secret_token: SECRET } : {});
+        await bot.api.setWebhook(PUBLIC_URL + "/webhook", { ...(SECRET ? { secret_token: SECRET } : {}), allowed_updates: ["message", "callback_query", "poll_answer"] });
         console.log("webhook:", PUBLIC_URL);
       });
   });
