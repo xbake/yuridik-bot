@@ -633,6 +633,8 @@ async function handleQuery(ctx, text) {
 
 const showHome = (ctx, isEdit = false) => {
   const kb = new InlineKeyboard()
+    .webApp("📱 Ilovani ochish (Mini App)", (process.env.PUBLIC_URL || "https://yuridik-bot.onrender.com") + "/app")
+    .row()
     .text("📚 Kodekslar (9 ta)", "menu")
     .text("📝 Hujjat shabloni (.docx)", "docmenu")
     .row()
@@ -1073,6 +1075,14 @@ bot.on("poll_answer", async (ctx) => {
     st.score += 1;
   }
   await sendNextQuizStep(userId, st.chatId);
+});
+
+bot.on("message:web_app_data", async (ctx) => {
+  const data = ctx.message.web_app_data?.data?.trim();
+  if (!data) return;
+  if (data === "📝 Hujjat shabloni") return showDocMenu(ctx);
+  if (data === "🧠 Huquqiy test") return showQuizMenu(ctx);
+  return handleQuery(ctx, data);
 });
 
 bot.on("message:text", async (ctx) => {
