@@ -3,15 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Yuridik Yordamchi — AI Platforma</title>
+  <title>Yuridik Yordamchi — Pro Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {
-      --bg: #0b1120;
-      --surface: #131c31;
-      --surface-2: #1c2742;
+      --bg: #070b14;
+      --surface: #0f172a;
+      --surface-2: #17223b;
+      --glass: rgba(15, 23, 42, 0.82);
       --accent: #3b82f6;
-      --accent-glow: rgba(59, 130, 246, 0.25);
+      --accent-2: #6366f1;
       --gold: #f59e0b;
       --green: #10b981;
       --red: #ef4444;
@@ -20,195 +21,295 @@
       --border: rgba(148, 163, 184, 0.14);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
-    body { background: var(--bg); color: var(--text); min-height: 100vh; padding-bottom: 84px; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; padding-bottom: 88px; }
 
-    /* Top Hero */
+    /* Header */
     .hero {
-      background: linear-gradient(135deg, #172554 0%, #0f172a 100%);
-      padding: 20px 16px 18px;
+      background: linear-gradient(135deg, #1e1b4b 0%, #0f172a 65%, #070b14 100%);
+      padding: 18px 16px 16px;
       border-bottom: 1px solid var(--border);
-      position: sticky; top: 0; z-index: 20;
+      position: sticky; top: 0; z-index: 30;
+      backdrop-filter: blur(14px);
     }
-    .hero-top { display: flex; align-items: center; justify-content: space-between; }
-    .brand { display: flex; align-items: center; gap: 10px; }
-    .brand-icon {
-      width: 40px; height: 40px; border-radius: 12px;
-      background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+    .hero-row { display: flex; align-items: center; justify-content: space-between; }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .brand-logo {
+      width: 42px; height: 42px; border-radius: 13px;
+      background: linear-gradient(135deg, #3b82f6, #6366f1);
       display: flex; align-items: center; justify-content: center;
-      font-size: 20px; box-shadow: 0 4px 14px var(--accent-glow);
+      font-size: 21px; box-shadow: 0 6px 20px rgba(59, 130, 246, 0.35);
     }
-    .brand h1 { font-size: 17px; font-weight: 700; letter-spacing: -0.2px; }
+    .brand h1 { font-size: 17px; font-weight: 700; letter-spacing: -0.3px; }
     .brand p { font-size: 12px; color: var(--muted); margin-top: 2px; }
-    .badge {
-      background: rgba(245, 158, 11, 0.15); color: var(--gold);
-      border: 1px solid rgba(245, 158, 11, 0.3);
-      font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 20px;
+    .pill-badge {
+      background: rgba(245, 158, 11, 0.14); color: var(--gold);
+      border: 1px solid rgba(245, 158, 11, 0.32);
+      padding: 4px 10px; border-radius: 99px; font-size: 11px; font-weight: 700;
     }
 
-    .container { padding: 14px 16px; }
+    .container { padding: 14px 16px; animation: fadeIn 0.22s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
     .hidden { display: none !important; }
 
-    /* Cards & Inputs */
+    /* Cards */
     .card {
       background: var(--surface); border: 1px solid var(--border);
-      border-radius: 16px; padding: 15px; margin-bottom: 14px;
+      border-radius: 18px; padding: 16px; margin-bottom: 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
     }
-    .card-title { font-size: 15px; font-weight: 700; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+    .card-title { font-size: 15.5px; font-weight: 700; margin-bottom: 5px; display: flex; align-items: center; gap: 7px; }
     .card-sub { font-size: 12.5px; color: var(--muted); line-height: 1.45; margin-bottom: 12px; }
 
-    .search-box { display: flex; gap: 8px; }
+    /* Inputs & Buttons */
+    .row-input { display: flex; gap: 8px; }
     input, select, textarea {
       width: 100%; background: var(--bg); color: var(--text);
       border: 1px solid var(--border); border-radius: 12px;
-      padding: 12px 13px; font-size: 14px; outline: none;
+      padding: 12px 13px; font-size: 14px; outline: none; transition: border-color 0.2s;
     }
-    input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2); }
+    label.lbl { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 5px; font-weight: 600; }
 
     .btn {
-      background: linear-gradient(135deg, #3b82f6, #2563eb);
+      background: linear-gradient(135deg, #3b82f6, #4f46e5);
       color: #fff; border: none; border-radius: 12px;
       padding: 12px 16px; font-size: 14px; font-weight: 600;
-      cursor: pointer; transition: transform 0.1s ease;
+      cursor: pointer; transition: transform 0.12s, opacity 0.2s;
     }
     .btn:active { transform: scale(0.97); }
-    .btn-full { width: 100%; margin-top: 10px; }
-    .btn-outline {
-      background: var(--surface-2); border: 1px solid var(--border);
-      color: var(--text); padding: 10px 12px; border-radius: 11px;
-      font-size: 13px; font-weight: 500; cursor: pointer; text-align: left;
-      display: flex; align-items: center; justify-content: space-between;
+    .btn-full { width: 100%; margin-top: 12px; }
+    .btn-secondary {
+      background: var(--surface-2); color: var(--text);
+      border: 1px solid var(--border);
     }
-    .btn-outline:active { background: var(--accent); border-color: var(--accent); }
+
+    /* Quick Tags */
+    .tags { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-top: 10px; scrollbar-width: none; }
+    .tags::-webkit-scrollbar { display: none; }
+    .tag {
+      white-space: nowrap; background: var(--surface-2); border: 1px solid var(--border);
+      color: #cbd5e1; padding: 6px 11px; border-radius: 99px; font-size: 12px; cursor: pointer;
+    }
+    .tag:active { background: var(--accent); color: #fff; }
 
     /* Kodeks Grid */
-    .kodeks-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
-    .k-item {
+    .k-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .k-card {
       background: var(--surface-2); border: 1px solid var(--border);
-      border-radius: 12px; padding: 11px 12px; cursor: pointer;
+      border-radius: 13px; padding: 11px 12px; cursor: pointer;
       display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600;
     }
-    .k-item.active { border-color: var(--accent); background: rgba(59, 130, 246, 0.18); }
+    .k-card.active { border-color: var(--accent); background: rgba(59, 130, 246, 0.18); box-shadow: inset 0 0 0 1px var(--accent); }
 
     /* Result Box */
-    .result-card {
-      background: var(--surface-2); border-left: 3px solid var(--accent);
-      border-radius: 12px; padding: 13px; margin-top: 10px;
+    .res-box {
+      background: var(--surface-2); border-left: 3.5px solid var(--accent);
+      border-radius: 13px; padding: 13px; margin-top: 12px;
     }
-    .result-meta { font-size: 11.5px; font-weight: 700; color: var(--accent); margin-bottom: 6px; text-transform: uppercase; }
-    .result-body { font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; color: #e2e8f0; }
+    .res-head { font-size: 11.5px; font-weight: 700; color: #60a5fa; text-transform: uppercase; margin-bottom: 6px; }
+    .res-text { font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; color: #e2e8f0; }
 
-    /* Quiz UI */
+    /* Sub-tabs inside Calculator */
+    .sub-tabs { display: flex; gap: 6px; background: var(--bg); padding: 4px; border-radius: 13px; margin-bottom: 12px; border: 1px solid var(--border); }
+    .sub-tab {
+      flex: 1; padding: 8px 6px; border: none; border-radius: 10px;
+      background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .sub-tab.active { background: var(--surface-2); color: var(--text); box-shadow: 0 2px 8px rgba(0,0,0,0.25); }
+
+    .stat-highlight {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(59, 130, 246, 0.14));
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      border-radius: 14px; padding: 14px; margin-top: 12px; text-align: center;
+    }
+    .stat-val { font-size: 22px; font-weight: 800; color: #34d399; margin: 4px 0; }
+    .stat-desc { font-size: 12px; color: #cbd5e1; line-height: 1.4; }
+
+    /* Quiz */
     .quiz-opt {
       width: 100%; background: var(--surface-2); border: 1px solid var(--border);
       color: var(--text); padding: 12px 14px; border-radius: 12px;
-      margin-top: 8px; text-align: left; font-size: 13.5px; cursor: pointer;
+      margin-top: 8px; text-align: left; font-size: 13.5px; cursor: pointer; line-height: 1.4;
     }
     .quiz-opt.correct { background: rgba(16, 185, 129, 0.2); border-color: var(--green); color: #6ee7b7; }
     .quiz-opt.wrong { background: rgba(239, 68, 68, 0.2); border-color: var(--red); color: #fca5a5; }
-    .progress-bar { height: 6px; background: var(--bg); border-radius: 99px; overflow: hidden; margin: 10px 0; }
-    .progress-fill { height: 100%; background: var(--accent); width: 0%; transition: width 0.3s ease; }
+    .prog-bar { height: 6px; background: var(--bg); border-radius: 99px; overflow: hidden; margin: 10px 0; }
+    .prog-fill { height: 100%; background: linear-gradient(90deg, #3b82f6, #10b981); width: 0%; transition: width 0.3s; }
 
-    /* Bottom Nav */
+    /* Bottom Navigation */
     .bottom-nav {
       position: fixed; bottom: 0; left: 0; right: 0;
-      background: rgba(19, 28, 49, 0.96); backdrop-filter: blur(12px);
+      background: var(--glass); backdrop-filter: blur(16px);
       border-top: 1px solid var(--border);
-      display: flex; padding: 8px 6px 12px; z-index: 30;
+      display: flex; padding: 8px 4px 12px; z-index: 40;
     }
     .nav-btn {
       flex: 1; background: none; border: none; color: var(--muted);
       display: flex; flex-direction: column; align-items: center; gap: 4px;
       font-size: 11px; font-weight: 600; cursor: pointer;
     }
-    .nav-btn span.ico { font-size: 19px; }
-    .nav-btn.active { color: var(--accent); }
+    .nav-btn .ico { font-size: 19px; transition: transform 0.15s; }
+    .nav-btn.active { color: #60a5fa; }
+    .nav-btn.active .ico { transform: translateY(-2px); }
   </style>
 </head>
 <body>
 
   <div class="hero">
-    <div class="hero-top">
+    <div class="hero-row">
       <div class="brand">
-        <div class="brand-icon">⚖️</div>
+        <div class="brand-logo">⚖️</div>
         <div>
           <h1>Yuridik Yordamchi</h1>
           <p id="userName">O'zbekiston qonunchiligi AI</p>
         </div>
       </div>
-      <div class="badge">9 ta kodeks</div>
+      <div class="pill-badge">PRO • 9 Kodeks</div>
     </div>
   </div>
 
-  <!-- 1. KODEKSLAR BO'LIMI -->
+  <!-- 1. KODEKSLAR -->
   <div id="tab-kodeks" class="container">
     <div class="card">
-      <div class="card-title">🔍 Modda yoki kalit so'z qidirish</div>
-      <div class="card-sub">Modda raqamini (masalan: <b>77</b>) yoki so'zni yozing (masalan: <b>aliment</b>, <b>mehnat ta'tili</b>).</div>
-      <div class="search-box">
-        <input id="searchInput" type="text" placeholder="77 yoki kalit so'z..." onkeydown="if(event.key==='Enter') searchCode()" />
+      <div class="card-title">🔍 Modda va qonun qidiruvi</div>
+      <div class="card-sub">Modda raqamini yoki kalit so'zni kiriting — bazadan aniq matnni topib beramiz.</div>
+      <div class="row-input">
+        <input id="searchInput" type="text" placeholder="Masalan: 77 yoki aliment..." onkeydown="if(event.key==='Enter') searchCode()" />
         <button class="btn" onclick="searchCode()">Izlash</button>
+      </div>
+      <div class="tags">
+        <span class="tag" onclick="quickSearch('77')">📌 77-modda</span>
+        <span class="tag" onclick="quickSearch('mehnat ta\'tili')">🏖 Mehnat ta'tili</span>
+        <span class="tag" onclick="quickSearch('aliment')">👨‍👩‍👧 Aliment</span>
+        <span class="tag" onclick="quickSearch('jarima')">💸 Jarima</span>
+        <span class="tag" onclick="quickSearch('meros')">🏠 Meros</span>
       </div>
       <div id="searchResults"></div>
     </div>
 
     <div class="card">
-      <div class="card-title">📚 Kodeksni tanlang (filtr)</div>
-      <div class="card-sub">Qidiruvni bitta kodeks ichida cheklash uchun tanlang:</div>
-      <div class="kodeks-grid" id="kodeksList">
-        <div class="k-item active" onclick="selectKodeks('', this)">🌐 Barchasi</div>
-        <div class="k-item" onclick="selectKodeks('mehnat', this)">📕 Mehnat</div>
-        <div class="k-item" onclick="selectKodeks('fuqarolik', this)">📘 Fuqarolik</div>
-        <div class="k-item" onclick="selectKodeks('jk', this)">📙 Jinoyat</div>
-        <div class="k-item" onclick="selectKodeks('jpk', this)">📗 JPK</div>
-        <div class="k-item" onclick="selectKodeks('fpk', this)">📒 FPK</div>
-        <div class="k-item" onclick="selectKodeks('ipk', this)">📓 IPK</div>
-        <div class="k-item" onclick="selectKodeks('oila', this)">📔 Oila</div>
-        <div class="k-item" onclick="selectKodeks('soliq', this)">📑 Soliq</div>
-        <div class="k-item" onclick="selectKodeks('mjtk', this)">⚖️ MJtK</div>
+      <div class="card-title">📚 Kodeks bo'yicha filtr</div>
+      <div class="card-sub">Qidiruvni aniq bitta kodeks ichida amalga oshirish:</div>
+      <div class="k-grid">
+        <div class="k-card active" onclick="selectKodeks('', this)">🌐 Barchasi</div>
+        <div class="k-card" onclick="selectKodeks('mehnat', this)">📕 Mehnat</div>
+        <div class="k-card" onclick="selectKodeks('fuqarolik', this)">📘 Fuqarolik</div>
+        <div class="k-card" onclick="selectKodeks('jk', this)">📙 Jinoyat</div>
+        <div class="k-card" onclick="selectKodeks('jpk', this)">📗 JPK</div>
+        <div class="k-card" onclick="selectKodeks('fpk', this)">📒 FPK</div>
+        <div class="k-card" onclick="selectKodeks('ipk', this)">📓 IPK</div>
+        <div class="k-card" onclick="selectKodeks('oila', this)">📔 Oila</div>
+        <div class="k-card" onclick="selectKodeks('soliq', this)">📑 Soliq</div>
+        <div class="k-card" onclick="selectKodeks('mjtk', this)">⚖️ MJtK</div>
       </div>
     </div>
   </div>
 
-  <!-- 2. HUJJAT KONSTRUKTORI -->
+  <!-- 2. YURIDIK KALKULYATOR -->
+  <div id="tab-calc" class="container hidden">
+    <div class="card">
+      <div class="card-title">🧮 Yuridik hisob-kitob kalkulyatori</div>
+      <div class="card-sub">O'zbekiston qonunchiligi me'yorlari asosida tezkor moliyaviy hisob-kitoblar.</div>
+
+      <div class="sub-tabs">
+        <button class="sub-tab active" onclick="switchCalc('aliment', this)">👨‍👩‍👧 Aliment</button>
+        <button class="sub-tab" onclick="switchCalc('bhm', this)">🏛 BHM / Boj</button>
+        <button class="sub-tab" onclick="switchCalc('tatil', this)">🏖 Ta'til puli</button>
+      </div>
+
+      <!-- Aliment -->
+      <div id="calc-aliment">
+        <label class="lbl">Oylik rasmiy daromad (so'mda):</label>
+        <input id="alSalary" type="number" placeholder="Masalan: 5000000" value="5000000" />
+        <label class="lbl">Farzandlar soni (Oila kodeksi 99-modda):</label>
+        <select id="alKids">
+          <option value="0.25">1 nafar bola (daromadning 25% — 1/4 qismi)</option>
+          <option value="0.3333">2 nafar bola (daromadning 33.3% — 1/3 qismi)</option>
+          <option value="0.50">3 va undan ortiq bola (daromadning 50% — 1/2 qismi)</option>
+        </select>
+        <button class="btn btn-full" onclick="calcAliment()">Hisoblash</button>
+        <div id="alResult"></div>
+      </div>
+
+      <!-- BHM / Davlat boji -->
+      <div id="calc-bhm" class="hidden">
+        <label class="lbl">Amaldagi BHM miqdori (so'mda):</label>
+        <input id="bhmBase" type="number" value="375000" />
+        <label class="lbl">BHM koeffitsiyenti (necha baravar):</label>
+        <input id="bhmMult" type="number" step="0.1" placeholder="Masalan: 2 yoki 0.5" value="1" />
+        <button class="btn btn-full" onclick="calcBhm()">Summani aniqlash</button>
+        <div id="bhmResult"></div>
+      </div>
+
+      <!-- Mehnat ta'tili -->
+      <div id="calc-tatil" class="hidden">
+        <label class="lbl">O'rtacha oylik ish haqi (so'mda):</label>
+        <input id="tatilSalary" type="number" value="4500000" />
+        <label class="lbl">Ta'til kunlari soni (MK bo'yicha kamida 21 kun):</label>
+        <input id="tatilDays" type="number" value="21" />
+        <button class="btn btn-full" onclick="calcTatil()">Ta'til pulini hisoblash</button>
+        <div id="tatilResult"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. HUJJAT KONSTRUKTORI -->
   <div id="tab-hujjat" class="container hidden">
     <div class="card">
-      <div class="card-title">📝 Hujjat konstruktori</div>
-      <div class="card-sub">Ma'lumotlarni kiriting — tayyor rasmiy ariza matnini nusxalab oling yoki Word (.docx) formatida yuklang.</div>
-      <select id="docType" style="margin-bottom:10px;">
+      <div class="card-title">📝 Rasmiy hujjat konstruktori</div>
+      <div class="card-sub">Kerakli ma'lumotlarni kiriting — tayyor ariza yoki da'vo arizasi matnini shakllantirib beramiz.</div>
+      <label class="lbl">Hujjat turi:</label>
+      <select id="docType">
         <option value="Ishdan bo'shash to'g'risida ariza">📄 Ishdan bo'shash to'g'risida ariza</option>
         <option value="Mehnat ta'tili berish to'g'risida ariza">🏖 Mehnat ta'tili berish to'g'risida ariza</option>
         <option value="Qarzni undirish to'g'risida da'vo arizasi">⚖️ Qarzni undirish to'g'risida da'vo arizasi</option>
         <option value="Aliment undirish to'g'risida ariza">👨‍👩‍👧 Aliment undirish to'g'risida ariza</option>
+        <option value="Turar-joy ijara shartnomasi">🏠 Turar-joy ijara shartnomasi</option>
+        <option value="Iste'molchi huquqini tiklash shikoyati">🛡 Iste'molchi huquqi shikoyati</option>
       </select>
-      <input id="docTo" type="text" placeholder="Kimga (masalan: Tashkilot direktori / Sudga)" style="margin-bottom:10px;" />
-      <input id="docFrom" type="text" placeholder="Kimdan (F.I.O. va manzilingiz)" style="margin-bottom:10px;" />
-      <textarea id="docReason" rows="3" placeholder="Qisqacha asos yoki sana (masalan: 2026-yil 15-dekabrdan...)"></textarea>
-      <button class="btn btn-full" onclick="generateDocPreview()">✨ Hujjat matnini shakllantirish</button>
+      <label class="lbl">Kimga (tashkilot rahbari yoki sud nomi):</label>
+      <input id="docTo" type="text" placeholder="Masalan: Fuqarolik ishlari bo'yicha tuman sudiga" />
+      <label class="lbl">Kimdan (F.I.O., manzil va telefon):</label>
+      <input id="docFrom" type="text" placeholder="Masalan: Karimov Bexruz, Buxoro sh., +99890..." />
+      <label class="lbl">Asosiy tafsilotlar (sana, summa yoki sabab):</label>
+      <textarea id="docReason" rows="3" placeholder="Masalan: 2026-yil 15-dekabrdan o'z xohishimga ko'ra..."></textarea>
+      <button class="btn btn-full" onclick="generateDocPreview()">✨ Hujjatni tayyorlash</button>
       <div id="docPreviewBox"></div>
     </div>
   </div>
 
-  <!-- 3. INTERAKTIV TEST -->
+  <!-- 4. INTERAKTIV TEST -->
   <div id="tab-test" class="container hidden">
     <div class="card" id="quizStartCard">
       <div class="card-title">🧠 Huquqiy bilimlar testi</div>
-      <div class="card-sub">Kodekslar bazasidan tuzilgan 10 ta tezkor savol orqali moddalarni bilish darajangizni tekshiring.</div>
+      <div class="card-sub">Kodeksni tanlang va 10–25 talik tezkor yuridik testda bilimingizni sinang.</div>
+      <label class="lbl">Yo'nalishni tanlang:</label>
+      <select id="quizKodeksSelect">
+        <option value="all">🎲 Aralash (barcha 9 ta kodeks)</option>
+        <option value="mehnat">📕 Mehnat kodeksi</option>
+        <option value="fuqarolik">📘 Fuqarolik kodeksi</option>
+        <option value="jk">📙 Jinoyat kodeksi</option>
+        <option value="oila">📔 Oila kodeksi</option>
+        <option value="mjtk">⚖️ Ma'muriy javobgarlik kodeksi</option>
+      </select>
       <button class="btn btn-full" onclick="startQuiz()">🚀 Testni boshlash</button>
     </div>
+
     <div class="card hidden" id="quizPlayCard">
-      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);">
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);font-weight:600;">
         <span id="qCounter">1 / 10</span>
-        <span id="qScore">Ball: 0</span>
+        <span id="qScore" style="color:#34d399;">Ball: 0</span>
       </div>
-      <div class="progress-bar"><div class="progress-fill" id="qProgress"></div></div>
-      <div id="qText" style="font-size:14px;line-height:1.5;margin:10px 0;white-space:pre-wrap;"></div>
+      <div class="prog-bar"><div class="prog-fill" id="qProgress"></div></div>
+      <div id="qText" style="font-size:14px;line-height:1.55;margin:12px 0;white-space:pre-wrap;"></div>
       <div id="qOptions"></div>
     </div>
   </div>
 
-  <!-- PASTKI NAVIGATSIYA -->
+  <!-- PASTKI NAVIGATSIYA (4 BO'LIM) -->
   <div class="bottom-nav">
     <button class="nav-btn active" onclick="switchTab('kodeks', this)"><span class="ico">📚</span>Kodekslar</button>
+    <button class="nav-btn" onclick="switchTab('calc', this)"><span class="ico">🧮</span>Kalkulyator</button>
     <button class="nav-btn" onclick="switchTab('hujjat', this)"><span class="ico">📝</span>Hujjatlar</button>
     <button class="nav-btn" onclick="switchTab('test', this)"><span class="ico">🧠</span>Test</button>
   </div>
@@ -222,27 +323,33 @@
       if (u?.first_name) document.getElementById("userName").textContent = "Xush kelibsiz, " + u.first_name + "!";
     }
 
-    let selectedKodeks = "";
-    function selectKodeks(code, el) {
-      selectedKodeks = code;
-      document.querySelectorAll(".k-item").forEach(i => i.classList.remove("active"));
-      el.classList.add("active");
-      if (tg?.HapticFeedback) tg.HapticFeedback.selectionChanged();
-    }
+    const fmt = (n) => Math.round(n).toLocaleString("ru-RU") + " so'm";
 
     function switchTab(name, btn) {
-      ["kodeks", "hujjat", "test"].forEach(t => document.getElementById("tab-" + t).classList.add("hidden"));
+      ["kodeks", "calc", "hujjat", "test"].forEach(t => document.getElementById("tab-" + t).classList.add("hidden"));
       document.getElementById("tab-" + name).classList.remove("hidden");
       document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
       if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred("light");
     }
 
+    // 1. KODEKSLAR
+    let selectedKodeks = "";
+    function selectKodeks(code, el) {
+      selectedKodeks = code;
+      document.querySelectorAll(".k-card").forEach(i => i.classList.remove("active"));
+      el.classList.add("active");
+      if (tg?.HapticFeedback) tg.HapticFeedback.selectionChanged();
+    }
+    function quickSearch(val) {
+      document.getElementById("searchInput").value = val;
+      searchCode();
+    }
     async function searchCode() {
       const q = document.getElementById("searchInput").value.trim();
       const box = document.getElementById("searchResults");
       if (!q) return;
-      box.innerHTML = '<div class="result-card"><div class="result-body">⏳ Qidirilmoqda...</div></div>';
+      box.innerHTML = '<div class="res-box"><div class="res-text">⏳ Kodekslar bazasidan qidirilmoqda...</div></div>';
       try {
         const res = await fetch("/api/ask", {
           method: "POST",
@@ -251,24 +358,66 @@
         });
         const data = await res.json();
         if (!data.ok || !data.hits?.length) {
-          box.innerHTML = '<div class="result-card"><div class="result-body">❌ Hech narsa topilmadi. Boshqa raqam yoki so\'z kiriting.</div></div>';
+          box.innerHTML = '<div class="res-box"><div class="res-text">❌ Hech narsa topilmadi. Boshqa raqam yoki kalit so\'z kiriting.</div></div>';
           return;
         }
         box.innerHTML = data.hits.map(h => `
-          <div class="result-card">
-            <div class="result-meta">📖 ${h.kodeks} • ${h.modda}-modda</div>
-            <div class="result-body">${h.text}</div>
+          <div class="res-box">
+            <div class="res-head">📖 ${h.kodeks} • ${h.modda}-modda</div>
+            <div class="res-text">${h.text}</div>
           </div>
         `).join("");
       } catch (e) {
-        box.innerHTML = '<div class="result-card"><div class="result-body">⚠️ Server bilan aloqa xatosi: ' + e.message + '</div></div>';
+        box.innerHTML = '<div class="res-box"><div class="res-text">⚠️ Aloqa xatosi: ' + e.message + '</div></div>';
       }
     }
 
+    // 2. KALKULYATOR
+    function switchCalc(type, btn) {
+      ["aliment", "bhm", "tatil"].forEach(id => document.getElementById("calc-" + id).classList.add("hidden"));
+      document.getElementById("calc-" + type).classList.remove("hidden");
+      document.querySelectorAll(".sub-tab").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+    }
+    function calcAliment() {
+      const sal = Number(document.getElementById("alSalary").value) || 0;
+      const pct = Number(document.getElementById("alKids").value) || 0.25;
+      const total = sal * pct;
+      document.getElementById("alResult").innerHTML = `
+        <div class="stat-highlight">
+          <div class="stat-desc">Oylik aliment to'lovi miqdori:</div>
+          <div class="stat-val">${fmt(total)}</div>
+          <div class="stat-desc">Asos: O'zbekiston Respublikasi Oila kodeksi, 99-modda (${Math.round(pct * 100)}%).</div>
+        </div>`;
+    }
+    function calcBhm() {
+      const base = Number(document.getElementById("bhmBase").value) || 0;
+      const mult = Number(document.getElementById("bhmMult").value) || 0;
+      document.getElementById("bhmResult").innerHTML = `
+        <div class="stat-highlight">
+          <div class="stat-desc">${mult} BHM miqdoridagi summa:</div>
+          <div class="stat-val">${fmt(base * mult)}</div>
+          <div class="stat-desc">1 BHM = ${fmt(base)} hisobidan aniqlandi.</div>
+        </div>`;
+    }
+    function calcTatil() {
+      const sal = Number(document.getElementById("tatilSalary").value) || 0;
+      const days = Number(document.getElementById("tatilDays").value) || 21;
+      // O'rtacha oylik ish kunlari koeffitsiyenti 25.3
+      const pay = (sal / 25.3) * days;
+      document.getElementById("tatilResult").innerHTML = `
+        <div class="stat-highlight">
+          <div class="stat-desc">${days} kunlik mehnat ta'tili to'lovi:</div>
+          <div class="stat-val">${fmt(pay)}</div>
+          <div class="stat-desc">Hisob-kitob Mehnat kodeksining o'rtacha ish haqi tartibi (25.3 koeffitsiyent) asosida bajarildi.</div>
+        </div>`;
+    }
+
+    // 3. HUJJAT KONSTRUKTORI
     function generateDocPreview() {
       const type = document.getElementById("docType").value;
       const to = document.getElementById("docTo").value.trim() || "[Kimga kiritilmadi]";
-      const from = document.getElementById("docFrom").value.trim() || "[F.I.O. kiritilmadi]";
+      const from = document.getElementById("docFrom").value.trim() || "[Kimdan kiritilmadi]";
       const reason = document.getElementById("docReason").value.trim() || "O'z xohishimga ko'ra";
       const today = new Date().toLocaleDateString("uz-UZ");
 
@@ -279,35 +428,35 @@
                         ARIZA
                 (${type})
 
-    Men, ${from}, ${reason} munosabati bilan menga ${type.toLowerCase()} yuzasidan amaliy yordam berishingizni (ruxsat berishingizni) so'rayman.
+    Men, ${from}, ${reason} munosabati bilan menga ${type.toLowerCase()} masalasini qonunchilikda belgilangan tartibda hal qilib berishingizni so'rayman.
 
 Sana: ${today}                    Imzo: ___________`;
 
       document.getElementById("docPreviewBox").innerHTML = `
-        <div class="result-card" style="margin-top:12px;">
-          <div class="result-meta">📄 Tayyor hujjat namuna</div>
-          <div class="result-body" id="readyDocText">${fullText}</div>
+        <div class="res-box">
+          <div class="res-head">📄 Tayyor hujjat shabloni</div>
+          <div class="res-text" id="readyDocText">${fullText}</div>
           <button class="btn btn-full" onclick="copyDoc()">📋 Matnni nusxalash</button>
-        </div>
-      `;
+        </div>`;
     }
-
     function copyDoc() {
       const txt = document.getElementById("readyDocText").innerText;
       navigator.clipboard.writeText(txt);
-      if (tg) tg.showAlert("✅ Hujjat matni nusxalandi!");
+      if (tg) tg.showAlert("✅ Hujjat matni buferga nusxalandi!");
       else alert("Nusxalandi!");
     }
 
+    // 4. TEST
     let quizData = [], qIdx = 0, qScore = 0, answered = false;
     async function startQuiz() {
+      const k = document.getElementById("quizKodeksSelect").value;
       document.getElementById("quizStartCard").classList.add("hidden");
       const play = document.getElementById("quizPlayCard");
       play.classList.remove("hidden");
-      document.getElementById("qText").textContent = "⏳ Savollar tuzilmoqda...";
+      document.getElementById("qText").textContent = "⏳ Savollar yuklanmoqda...";
       document.getElementById("qOptions").innerHTML = "";
       try {
-        const res = await fetch("/api/quiz?kodeks=" + (selectedKodeks || "all"));
+        const res = await fetch("/api/quiz?kodeks=" + k);
         const data = await res.json();
         quizData = data.questions || [];
         qIdx = 0; qScore = 0;
@@ -316,17 +465,18 @@ Sana: ${today}                    Imzo: ___________`;
         document.getElementById("qText").textContent = "⚠️ Xatolik: " + e.message;
       }
     }
-
     function renderQuestion() {
       if (qIdx >= quizData.length) {
         document.getElementById("qProgress").style.width = "100%";
-        document.getElementById("qText").innerHTML = `🎉 <b>Test yakunlandi!</b>\n\nNatijangiz: <b>${qScore} / ${quizData.length}</b>`;
-        document.getElementById("qOptions").innerHTML = `<button class="btn btn-full" onclick="startQuiz()">🔄 Qayta topshirish</button>`;
+        document.getElementById("qText").innerHTML = `🎉 <b>Test yakunlandi!</b>\n\nUmumiy natijangiz: <b>${qScore} / ${quizData.length}</b> (${Math.round((qScore / quizData.length) * 100)}%)`;
+        document.getElementById("qOptions").innerHTML = `
+          <button class="btn btn-full" onclick="startQuiz()">🔄 Yana topshirish</button>
+          <button class="btn btn-secondary btn-full" onclick="resetQuizMenu()">📚 Boshqa kodeks tanlash</button>`;
         return;
       }
       answered = false;
       const item = quizData[qIdx];
-      document.getElementById("qCounter").textContent = `${qIdx + 1} / ${quizData.length}`;
+      document.getElementById("qCounter").textContent = `Savol: ${qIdx + 1} / ${quizData.length}`;
       document.getElementById("qScore").textContent = `Ball: ${qScore}`;
       document.getElementById("qProgress").style.width = `${(qIdx / quizData.length) * 100}%`;
       document.getElementById("qText").textContent = item.q;
@@ -334,7 +484,10 @@ Sana: ${today}                    Imzo: ___________`;
         `<button class="quiz-opt" onclick="pickOpt(${i}, this)">${opt}</button>`
       ).join("");
     }
-
+    function resetQuizMenu() {
+      document.getElementById("quizPlayCard").classList.add("hidden");
+      document.getElementById("quizStartCard").classList.remove("hidden");
+    }
     function pickOpt(i, btn) {
       if (answered) return;
       answered = true;
