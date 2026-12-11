@@ -1273,7 +1273,8 @@ bot.on("message:photo", async (ctx) => {
   const wait = await ctx.reply("📸 <i>Rasm o'qilmoqda va yuridik tahlil tayyorlanmoqda...</i>", { parse_mode: "HTML" });
   try {
     const file = await ctx.api.getFile(bestPhoto.file_id);
-    const fileUrl = `https://api.telegram.org/file/bot${BOT_TOKEN}/${file.file_path}`;
+    const tok = ctx.api.token || process.env.BOT_TOKEN || process.env.TOKEN;
+    const fileUrl = `https://api.telegram.org/file/bot${tok}/${file.file_path}`;
     const resp = await fetch(fileUrl);
     if (!resp.ok) throw new Error("Rasmni yuklab bo'lmadi");
     const arrBuf = await resp.arrayBuffer();
