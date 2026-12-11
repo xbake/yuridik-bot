@@ -504,7 +504,7 @@ async function expandQuery(q) {
 const MAIN = new Keyboard()
   .text("📚 Kodekslar").text("📝 Hujjat shabloni").row()
   .text("💡 Namunalar").text("🧹 Yangi suhbat").row()
-  .text("ℹ️ Yordam")
+  .text("🧠 Huquqiy test").text("ℹ️ Yordam")
   .resized()
   .persistent();
 
@@ -724,6 +724,24 @@ bot.on("callback_query:data", async (ctx) => {
   await ctx.answerCallbackQuery();
   if (d === "menu") return showMenu(ctx);
   if (d === "examples") return showExamples(ctx);
+  if (d === "quizmenu") return showQuizMenu(ctx);
+  if (d.startsWith("quiz:")) {
+    const codeKey = d.slice(5);
+    await ctx.answerCallbackQuery({ text: "⏳ Test savoli tayyorlanmoqda..." }).catch(() => {});
+    const quiz = await generateQuiz(codeKey);
+    if (!quiz) return ctx.reply("Hozir test tuzib bo'lmadi, qayta urinib ko'ring.");
+    await ctx.replyWithPoll(quiz.q, quiz.opts, {
+      type: "quiz",
+      correct_option_id: quiz.ans,
+      explanation: `📚 ${quiz.codeName}: ${quiz.exp}`,
+      is_anonymous: false,
+    });
+    return ctx.reply("Davom etamizmi?", {
+      reply_markup: new InlineKeyboard()
+        .text("➡️ Keyingi savol", `quiz:${codeKey}`)
+        .text("🔄 Boshqa kodeks", "quizmenu"),
+    });
+  }
   if (d === "docmenu") return showDocMenu(ctx);
   if (d.startsWith("doc:")) {
     const dtype = d.slice(4);
@@ -810,6 +828,75 @@ bot.command("keys", async (ctx) => {
     { parse_mode: "HTML" }
   );
 });
+
+
+async function generateQuiz(codeKey) {
+  const keys = codeKey === "all" ? Object.keys(NAMES) : [codeKey];
+  const pickedKey = keys[Math.floor(Math.random() * keys.length)];
+  const codeName = NAMES[pickedKey] || "O'zbekiston kodeksi";
+  const filePath = `kodeks/${pickedKey}.txt`;
+  let sampleArticle = "";
+  try {
+    const fs = require("fs");
+    if (fs.existsSync(filePath)) {
+      const arts = fs.readFileSync(filePath, "utf8").split(/\n(?=\d+(?:-\d+)?-modda\.)/).filter(a => a.length > 120 && a.length < 2500);
+      if (arts.length) sampleArticle = arts[Math.floor(Math.random() * arts.length)];
+    }
+  } catch {}
+
+  const sys =
+    "Sen O'zbekiston qonunchiligi bo'yicha test tuzuvchi ekspertsan. " +
+    "Berilgan kodeks moddasi asosida 1 ta hayotiy yoki nazariy test savoli tuz. " +
+    "Faqat quyidagi JSON formatda javob ber, boshqa hech narsa yozma:\n" +
+    '{"q":"Savol matni (maks 250 belgi)","opts":["Variant A","Variant B","Variant C","Variant D"],"ans":0,"exp":"To\'g\'ri javob izohi va modda raqami (maks 180 belgi)"}';
+
+  const prompt = sampleArticle
+    ? `KODEKS: ${codeName}\nMODDA MATNI:\n${sampleArticle}`
+    : `KODEKS: ${codeName} bo'yicha muhim moddalardan biriga oid test savoli tuz.`;
+
+  for (let i = 0; i < GKEYS.length; i++) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": GKEYS[i] },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: sys }] },
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.5, responseMimeType: "application/json" },
+        }),
+      });
+      if (!r.ok) continue;
+      const data = await r.json();
+      const raw = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      const cleanJson = raw.replace(/```json|```/g, "").trim();
+      const parsed = JSON.parse(cleanJson);
+      if (parsed.q && Array.isArray(parsed.opts) && parsed.opts.length === 4 && typeof parsed.ans === "number") {
+        return {
+          codeName,
+          q: String(parsed.q).slice(0, 295),
+          opts: parsed.opts.map(o => String(o).slice(0, 95)),
+          ans: Math.min(3, Math.max(0, parsed.ans)),
+          exp: String(parsed.exp || codeName).slice(0, 195),
+        };
+      }
+    } catch {}
+  }
+  return null;
+}
+
+const showQuizMenu = (ctx) => {
+  const kb = new InlineKeyboard();
+  const entries = Object.entries(NAMES);
+  entries.forEach(([k, v], idx) => {
+    kb.text(`📕 ${v}`, `quiz:${k}`);
+    if (idx % 2 === 1) kb.row();
+  });
+  if (entries.length % 2 === 1) kb.row();
+  kb.text("🎲 Aralash (barcha kodekslar)", "quiz:all");
+  return ctx.reply("🧠 Qaysi kodeks bo'yicha bilimingizni sinab ko'ramiz?", { reply_markup: kb });
+};
+
+bot.hears("🧠 Huquqiy test", showQuizMenu);
 
 bot.on("message:text", async (ctx) => {
   const t = ctx.message.text.trim();
