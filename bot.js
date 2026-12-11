@@ -18,6 +18,8 @@ const GROQ_KEY = process.env.GROQ_KEY || "";
 const OR_KEY = process.env.OPENROUTER_KEY || "";
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 const DAILY = 100;
+const GROQ_MODELS = (process.env.GROQ_MODELS || "llama-3.3-70b-versatile,openai/gpt-oss-120b,openai/gpt-oss-20b,llama-3.1-8b-instant").split(",").map((x) => x.trim()).filter(Boolean);
+const OR_MODELS = (process.env.OR_MODELS || "openrouter/free").split(",").map((x) => x.trim()).filter(Boolean);
 
 const pool = process.env.DATABASE_URL
   ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } })
@@ -302,7 +304,7 @@ function find(k, q, limit = 6) {
   return scored.slice(0, limit).map(([, num, text]) => ({ k, num, text }));
 }
 
-async function callOpenAICompat(url, apiKey, model, sys, history, userMsg, extraHeaders = {}) {
+async function callOpenAIOnce(url, apiKey, model, sys, history, userMsg, extraHeaders = {}) {
   const messages = [
     { role: "system", content: sys },
     ...history.map((m) => ({
@@ -381,7 +383,7 @@ async function askAI(arts, q, selectedKey, chatId, histP) {
         if (text) break;
       } catch (e) {
         console.log(`Gemini[${i + 1}${withSearch ? "+qidiruv" : ""}] xato:`, e.message);
-        if (/^429/.test(e.message)) break;
+        
       }
     }
   }
@@ -426,6 +428,24 @@ async function askAI(arts, q, selectedKey, chatId, histP) {
     if (srcs.length) text += "\n\n🌐 <i>Internet manbalari: " + srcs.map(esc).join(", ") + "</i>";
   }
   return text;
+}
+
+async function callOpenAICompat(url, apiKey, model, sys, history, userMsg, extraHeaders = {}) {
+  const extra = url.includes("groq") ? GROQ_MODELS : url.includes("openrouter") ? OR_MODELS : [];
+  const models = [...new Set([model, ...extra])];
+  let lastErr;
+  for (const m of models) {
+    try {
+      const out = await callOpenAIOnce(url, apiKey, m, sys, history, userMsg, extraHeaders);
+      if (out && out.trim()) return out;
+      console.log(m + ": bo'sh javob");
+    } catch (e) {
+      lastErr = e;
+      console.log(m + " xato:", e.message);
+    }
+  }
+  if (lastErr) throw lastErr;
+  return "";
 }
 
 async function expandQuery(q) {
@@ -585,8 +605,8 @@ async function handleQuery(ctx, text) {
     });
   return reply2(
     ctx,
-    "Mos moddalar:\n\n" +
-      arts.map((a) => `${NAMES[a.k]}, ${a.num}-modda: ${a.text.split("\n")[0].slice(0, 80)}`).join("\n") +
+    "⚠️ AI hozir javob bera olmadi (limit tugagan bo'lishi mumkin). Ehtimoliy mos moddalar:\n\n" +
+      arts.slice(0, 5).map((a) => `• ${NAMES[a.k]}, ${a.num}-modda: ${esc(a.text.split("\n")[0].replace(/^\d+(?:-\d+)?-modda\.\s*/, "").slice(0, 90))}`).join("\n") +
       "\n\nTo'liq ko'rish uchun raqamini yozing."
   );
 }
@@ -635,6 +655,43 @@ bot.command("stats", async (ctx) => {
     await ctx.reply("Statistika xatosi: " + e.message);
   }
 });
+bot.command("aitest", async (ctx) => {
+  if (!ADMIN_ID || ctx.from?.id !== ADMIN_ID) return;
+  const out = [];
+  for (let i = 0; i < GKEYS.length; i++) {
+    try {
+      const o = await geminiCall(GKEYS[i], "Qisqa javob ber.", [{ role: "user", parts: [{ text: "salom" }] }], false);
+      out.push(`Gemini[${i + 1}] (${MODEL}): ${o.text ? "✅" : "bo'sh javob"}`);
+    } catch (e) {
+      out.push(`Gemini[${i + 1}] (${MODEL}): ❌ ${e.message.slice(0, 150)}`);
+    }
+  }
+  if (GROQ_KEY) {
+    try {
+      const r = await aiFetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: `Bearer ${GROQ_KEY}` } }, 10000);
+      const d = await r.json();
+      out.push("Groq modellari: " + (d.data || []).map((m) => m.id).join(", "));
+    } catch (e) {
+      out.push("Groq: ❌ " + e.message);
+    }
+    try {
+      const t = await callOpenAICompat("https://api.groq.com/openai/v1/chat/completions", GROQ_KEY, GROQ_MODELS[0], "Qisqa javob ber.", [], "salom");
+      out.push("Groq javobi: " + (t ? "✅" : "bo'sh"));
+    } catch (e) {
+      out.push("Groq javobi: ❌ " + e.message.slice(0, 150));
+    }
+  } else out.push("Groq kaliti yo'q");
+  if (OR_KEY) {
+    try {
+      const t = await callOpenAICompat("https://openrouter.ai/api/v1/chat/completions", OR_KEY, OR_MODELS[0], "Qisqa javob ber.", [], "salom", { "HTTP-Referer": "https://lex.uz", "X-Title": "Yuridik Bot" });
+      out.push("OpenRouter: " + (t ? "✅" : "bo'sh"));
+    } catch (e) {
+      out.push("OpenRouter: ❌ " + e.message.slice(0, 150));
+    }
+  } else out.push("OpenRouter kaliti yo'q");
+  await ctx.reply(out.join("\n\n").slice(0, 3900));
+});
+
 bot.hears("📚 Kodekslar", showMenu);
 bot.hears("💡 Namunalar", showExamples);
 bot.hears("📝 Hujjat shabloni", showDocMenu);
