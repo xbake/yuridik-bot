@@ -1127,6 +1127,78 @@ bot.command(["send", "broadcast"], async (ctx) => {
   ).catch(() => {});
 });
 
+
+const TAVILY_API_KEY = process.env.TAVILY_API_KEY || "";
+
+async function searchTavily(query) {
+  if (!TAVILY_API_KEY) return null;
+  try {
+    const resp = await fetch("https://api.tavily.com/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        api_key: TAVILY_API_KEY,
+        query: "O'zbekiston qonunchiligi lex.uz " + query,
+        search_depth: "basic",
+        include_answer: true,
+        max_results: 4
+      })
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const snippets = (data.results || [])
+      .map((r, i) => `${i + 1}. ${r.title}\nManba: ${r.url}\nMazmuni: ${r.content}`)
+      .join("\n\n");
+    return {
+      answer: data.answer || "",
+      snippets,
+      links: (data.results || []).slice(0, 3).map((r) => `🔗 <a href="${r.url}">${r.title}</a>`).join("\n")
+    };
+  } catch (e) {
+    console.error("Tavily xato:", e.message);
+    return null;
+  }
+}
+
+bot.command(["qonun", "yangilik"], async (ctx) => {
+  const q = (ctx.match || "").trim();
+  if (!q) {
+    return ctx.reply(
+      "🌐 <b>Yangi qaror va farmonlarni internetdan qidirish:</b>\n\n" +
+      "Misol uchun yozing:\n<code>/qonun 2026 yilgi yangi soliq imtiyozlari</code>\n<code>/yangilik talabalar uchun ta'lim krediti qarori</code>",
+      { parse_mode: "HTML" }
+    );
+  }
+  if (!TAVILY_API_KEY) {
+    return ctx.reply("⚠️ Render Environment bo'limida <code>TAVILY_API_KEY</code> hali kiritilmagan.", { parse_mode: "HTML" });
+  }
+
+  const waitMsg = await ctx.reply("🔎 <i>Lex.uz va rasmiy manbalardan qidirilmoqda...</i>", { parse_mode: "HTML" });
+  const tv = await searchTavily(q);
+  if (!tv || !tv.snippets) {
+    return ctx.api.editMessageText(ctx.chat.id, waitMsg.message_id, "❌ Internetdan mos rasmiy hujjat topilmadi. So'rovni biroz boshqacha yozib ko'ring.");
+  }
+
+  let aiSummary = "";
+  if (typeof GKEYS !== "undefined" && GKEYS.length && typeof geminiCall === "function") {
+    try {
+      const prompt = `Foydalanuvchi savoli: "${q}"\n\nInternetdan (lex.uz va rasmiy manbalardan) topilgan ma'lumotlar:\n${tv.snippets}\n\nShu ma'lumotlar asosida o'zbek tilida aniq, tushunarli va qisqa yuridik xulosa ber (agar qaror/farmon raqami va sanasi bo'lsa albatta ko'rsat).`;
+      const out = await geminiCall(GKEYS[0], "Sen O'zbekiston qonunchiligi bo'yicha yordamchisan.", [{ role: "user", parts: [{ text: prompt }] }], false);
+      aiSummary = out?.text || "";
+    } catch {}
+  }
+
+  const finalReply =
+    `🌐 <b>Internet qidiruvi natijasi:</b>\n\n` +
+    (aiSummary ? aiSummary + "\n\n" : (tv.answer ? tv.answer + "\n\n" : "")) +
+    `📚 <b>Rasmiy manbalar:</b>\n${tv.links}`;
+
+  await ctx.api.editMessageText(ctx.chat.id, waitMsg.message_id, finalReply.slice(0, 4000), {
+    parse_mode: "HTML",
+    disable_web_page_preview: true
+  }).catch(() => {});
+});
+
 bot.on("message:web_app_data", async (ctx) => {
   const data = ctx.message.web_app_data?.data?.trim();
   if (!data) return;
