@@ -18,7 +18,7 @@ const GROQ_KEY = process.env.GROQ_KEY || "";
 const OR_KEY = process.env.OPENROUTER_KEY || "";
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 const DAILY = 100;
-const GROQ_MODELS = (process.env.GROQ_MODELS || "llama-3.3-70b-versatile,openai/gpt-oss-120b,openai/gpt-oss-20b,llama-3.1-8b-instant").split(",").map((x) => x.trim()).filter(Boolean);
+const GROQ_MODELS = (process.env.GROQ_MODELS || "openai/gpt-oss-120b,openai/gpt-oss-120b,openai/gpt-oss-20b,openai/gpt-oss-20b").split(",").map((x) => x.trim()).filter(Boolean);
 const OR_MODELS = (process.env.OR_MODELS || "openrouter/free").split(",").map((x) => x.trim()).filter(Boolean);
 
 const pool = process.env.DATABASE_URL
@@ -210,7 +210,7 @@ async function generateDoc(docType, situation) {
       text = await callOpenAICompat(
         "https://api.groq.com/openai/v1/chat/completions",
         GROQ_KEY,
-        "llama-3.3-70b-versatile",
+        "openai/gpt-oss-120b",
         sys,
         [],
         userPrompt
@@ -320,7 +320,7 @@ async function callOpenAIOnce(url, apiKey, model, sys, history, userMsg, extraHe
       Authorization: `Bearer ${apiKey}`,
       ...extraHeaders,
     },
-    body: JSON.stringify({ model, messages, temperature: 0.3, max_tokens: 1200 }),
+    body: JSON.stringify({ model, messages, temperature: 0.3, max_tokens: 2000, ...(url.includes("groq") && model.includes("gpt-oss") ? { reasoning_effort: "low" } : {}) }),
   });
   const data = await r.json();
   if (!r.ok) throw new Error(`${r.status}: ${data.error?.message || "xato"}`);
@@ -393,7 +393,7 @@ async function askAI(arts, q, selectedKey, chatId, histP) {
       text = await callOpenAICompat(
         "https://api.groq.com/openai/v1/chat/completions",
         GROQ_KEY,
-        "llama-3.3-70b-versatile",
+        "openai/gpt-oss-120b",
         sysNoWeb,
         prevHistory,
         userPrompt
@@ -452,6 +452,12 @@ async function expandQuery(q) {
   const sys =
     "Savolni O'zbekiston kodekslarida qidirish uchun 6-10 ta kalit so'zga aylantir. Qonun matnida uchraydigan rasmiy atamalarni ishlat. Faqat so'zlarni probel bilan ajratib, lotin yozuvida yoz. Boshqa hech narsa yozma.";
 
+  if (GROQ_KEY) {
+    try {
+      const res = await callOpenAICompat("https://api.groq.com/openai/v1/chat/completions", GROQ_KEY, "openai/gpt-oss-20b", sys, [], q);
+      if (res) return res.slice(0, 300);
+    } catch {}
+  }
   for (const key of GKEYS) {
     try {
       const r = await aiFetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
@@ -475,7 +481,7 @@ async function expandQuery(q) {
       const res = await callOpenAICompat(
         "https://api.groq.com/openai/v1/chat/completions",
         GROQ_KEY,
-        "llama-3.1-8b-instant",
+        "openai/gpt-oss-20b",
         sys,
         [],
         q
