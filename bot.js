@@ -61,6 +61,9 @@ const NAMES = {
   fuqarolik: "Fuqarolik kodeksi",
   jk: "Jinoyat kodeksi",
   jpk: "Jinoyat-protsessual kodeks",
+  oila: "Oila kodeksi",
+  soliq: "Soliq kodeksi",
+  mjtk: "Ma'muriy javobgarlik kodeksi",
 };
 const norm = (s) => s.toLowerCase().replace(/[ʻʼ‘’`´]/g, "'");
 
