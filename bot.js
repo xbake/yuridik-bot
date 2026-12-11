@@ -770,6 +770,47 @@ bot.on("callback_query:data", async (ctx) => {
   }
 });
 
+
+bot.command("keys", async (ctx) => {
+  if (typeof ADMIN_ID !== "undefined" && ADMIN_ID && String(ctx.from?.id) !== String(ADMIN_ID)) return;
+  if (!GKEYS.length) return ctx.reply("❌ Hech qanday Gemini API kaliti ulanmagan.");
+  const msg = await ctx.reply(`🔍 ${GKEYS.length} ta Gemini API kaliti tekshirilmoqda...`);
+  const results = [];
+  for (let i = 0; i < GKEYS.length; i++) {
+    const k = GKEYS[i];
+    const masked = k.slice(0, 6) + "..." + k.slice(-4);
+    const t0 = Date.now();
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": k },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: "ok" }] }],
+          generationConfig: { maxOutputTokens: 5 },
+        }),
+      });
+      const sec = ((Date.now() - t0) / 1000).toFixed(1);
+      if (r.ok) {
+        results.push(`✅ <b>Kalit #${i + 1}</b> (<code>${masked}</code>) — Ishlayapti (${sec}s)`);
+      } else if (r.status === 429) {
+        results.push(`⏳ <b>Kalit #${i + 1}</b> (<code>${masked}</code>) — Limit tugagan (429)`);
+      } else {
+        const d = await r.json().catch(() => ({}));
+        const reason = d.error?.message?.slice(0, 45) || `HTTP ${r.status}`;
+        results.push(`❌ <b>Kalit #${i + 1}</b> (<code>${masked}</code>) — Xato: ${reason}`);
+      }
+    } catch (e) {
+      results.push(`❌ <b>Kalit #${i + 1}</b> (<code>${masked}</code>) — Ulanish xatosi`);
+    }
+  }
+  await ctx.api.editMessageText(
+    ctx.chat.id,
+    msg.message_id,
+    `🔑 <b>Gemini API kalitlari holati (${GKEYS.length} ta):</b>\n\n` + results.join("\n"),
+    { parse_mode: "HTML" }
+  );
+});
+
 bot.on("message:text", async (ctx) => {
   const t = ctx.message.text.trim();
   if (t.startsWith("/")) return;
