@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Yuridik Yordamchi</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: var(--tg-theme-bg-color, #0f172a);
+      --card: var(--tg-theme-secondary-bg-color, #1e293b);
+      --text: var(--tg-theme-text-color, #f8fafc);
+      --hint: var(--tg-theme-hint-color, #94a3b8);
+      --btn: var(--tg-theme-button-color, #2563eb);
+      --btn-text: var(--tg-theme-button-text-color, #ffffff);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 16px; padding-bottom: 40px; }
+    .header { text-align: center; padding: 14px 0 20px; }
+    .header h1 { font-size: 20px; margin-bottom: 4px; }
+    .header p { font-size: 13px; color: var(--hint); }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab { flex: 1; padding: 10px 6px; border-radius: 10px; border: none; background: var(--card); color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; }
+    .tab.active { background: var(--btn); color: var(--btn-text); }
+    .card { background: var(--card); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+    .card h3 { font-size: 15px; margin-bottom: 6px; }
+    .card p { font-size: 13px; color: var(--hint); line-height: 1.45; }
+    input { width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid rgba(148,163,184,0.25); background: var(--bg); color: var(--text); font-size: 14px; margin-top: 8px; }
+    .action-btn { width: 100%; margin-top: 12px; padding: 12px; border-radius: 10px; border: none; background: var(--btn); color: var(--btn-text); font-size: 14px; font-weight: 600; cursor: pointer; }
+    .hidden { display: none; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .chip { background: var(--bg); padding: 10px; border-radius: 10px; font-size: 12px; font-weight: 500; text-align: center; border: 1px solid rgba(148,163,184,0.15); cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>⚖️ Yuridik Yordamchi</h1>
+    <p id="greeting">O'zbekiston qonunchiligi bo'yicha AI platforma</p>
+  </div>
+  <div class="tabs">
+    <button class="tab active" onclick="showTab('kodeks', this)">📚 Kodekslar</button>
+    <button class="tab" onclick="showTab('hujjat', this)">📝 Hujjatlar</button>
+    <button class="tab" onclick="showTab('test', this)">🧠 Test</button>
+  </div>
+  <div id="sec-kodeks">
+    <div class="card">
+      <h3>🔍 Modda yoki savol qidirish</h3>
+      <p>9 ta kodeks bazasidan modda raqami yoki hayotiy vaziyat bo'yicha javob oling.</p>
+      <input id="qInput" type="text" placeholder="Masalan: 77 yoki Ishdan bo'shatish..." />
+      <button class="action-btn" onclick="sendToBot(document.getElementById('qInput').value)">Botda javob olish</button>
+    </div>
+    <div class="card">
+      <h3>📚 Mavjud 9 ta kodeks</h3>
+      <div class="grid">
+        <div class="chip" onclick="sendToBot('Mehnat kodeksi')">📕 Mehnat</div>
+        <div class="chip" onclick="sendToBot('Fuqarolik kodeksi')">📘 Fuqarolik</div>
+        <div class="chip" onclick="sendToBot('Jinoyat kodeksi')">📙 Jinoyat</div>
+        <div class="chip" onclick="sendToBot('Jinoyat-protsessual kodeks')">📗 JPK</div>
+        <div class="chip" onclick="sendToBot('Fuqarolik protsessual kodeksi')">📒 FPK</div>
+        <div class="chip" onclick="sendToBot('Iqtisodiy protsessual kodeksi')">📓 IPK</div>
+        <div class="chip" onclick="sendToBot('Oila kodeksi')">📔 Oila</div>
+        <div class="chip" onclick="sendToBot('Soliq kodeksi')">📑 Soliq</div>
+      </div>
+    </div>
+  </div>
+  <div id="sec-hujjat" class="hidden">
+    <div class="card">
+      <h3>📘 Tayyor Word (.docx) shablonlar</h3>
+      <p>Kerakli hujjat turini tanlang — bot sizga tayyor .docx fayl yuboradi:</p>
+      <div class="grid">
+        <div class="chip" onclick="sendToBot('📝 Hujjat shabloni')">📄 Ariza</div>
+        <div class="chip" onclick="sendToBot('📝 Hujjat shabloni')">⚖️ Da'vo arizasi</div>
+        <div class="chip" onclick="sendToBot('📝 Hujjat shabloni')">📢 Shikoyat</div>
+        <div class="chip" onclick="sendToBot('📝 Hujjat shabloni')">🤝 Shartnoma</div>
+      </div>
+    </div>
+  </div>
+  <div id="sec-test" class="hidden">
+    <div class="card">
+      <h3>🧠 25 talik interaktiv huquqiy test</h3>
+      <p>Kodekslar bo'yicha bilimingizni tekshiring. Har bir javobdan so'ng izoh beriladi.</p>
+      <button class="action-btn" onclick="sendToBot('🧠 Huquqiy test')">Testni boshlash</button>
+    </div>
+  </div>
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      const user = tg.initDataUnsafe?.user;
+      if (user?.first_name) document.getElementById("greeting").textContent = "Xush kelibsiz, " + user.first_name + "!";
+    }
+    function showTab(name, btn) {
+      ["kodeks", "hujjat", "test"].forEach(id => document.getElementById("sec-" + id).classList.add("hidden"));
+      document.getElementById("sec-" + name).classList.remove("hidden");
+      document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+    }
+    function sendToBot(text) {
+      if (!text || !text.trim()) return;
+      if (tg) { tg.sendData(text.trim()); tg.close(); }
+    }
+  </script>
+</body>
+</html>

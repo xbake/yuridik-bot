@@ -1113,6 +1113,10 @@ if (PUBLIC_URL) {
   bot.init().then(() => {
     http
       .createServer((req, res) => {
+        if (req.method === "GET" && (req.url === "/app" || req.url.startsWith("/app?"))) {
+          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+          return res.end(require("fs").readFileSync(require("path").join(__dirname, "public", "index.html"), "utf8"));
+        }
         if (req.method === "POST" && req.url === "/webhook") return handle(req, res);
         res.writeHead(200);
         res.end("ok");
