@@ -1127,6 +1127,84 @@ if (PUBLIC_URL) {
           res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
           return res.end(require("fs").readFileSync(require("path").join(__dirname, "public", "index.html"), "utf8"));
         }
+        
+        // --- MINI APP REST API ---
+        if (req.method === "POST" && req.url === "/api/ask") {
+          let body = "";
+          req.on("data", (c) => (body += c));
+          req.on("end", async () => {
+            try {
+              const { query, kodeks } = JSON.parse(body || "{}");
+              const rawQ = String(query || "").trim();
+              if (!rawQ) {
+                res.writeHead(400, { "Content-Type": "application/json" });
+                return res.end(JSON.stringify({ ok: false, error: "Savol kiriting" }));
+              }
+              const qNum = norm(rawQ).replace(/-?\s*modda/, "").trim();
+              const keys = kodeks && KODEKS[kodeks] ? [kodeks] : Object.keys(KODEKS);
+              const hits = [];
+              for (const kk of keys) {
+                if (KODEKS[kk] && KODEKS[kk][qNum]) {
+                  hits.push({ kodeks: NAMES[kk], modda: qNum, text: KODEKS[kk][qNum].text });
+                }
+              }
+              if (hits.length > 0) {
+                res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+                return res.end(JSON.stringify({ ok: true, type: "article", hits }));
+              }
+              // Agar modda raqami bo'lmasa, matn bo'yicha kodekslardan qidirish
+              const kw = rawQ.toLowerCase();
+              const searchHits = [];
+              for (const kk of keys) {
+                for (const [mNum, obj] of Object.entries(KODEKS[kk] || {})) {
+                  if (obj.text.toLowerCase().includes(kw)) {
+                    searchHits.push({ kodeks: NAMES[kk], modda: mNum, text: obj.text.slice(0, 900) + (obj.text.length > 900 ? "..." : "") });
+                    if (searchHits.length >= 6) break;
+                  }
+                }
+                if (searchHits.length >= 6) break;
+              }
+              res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+              return res.end(JSON.stringify({ ok: true, type: "search", hits: searchHits }));
+            } catch (e) {
+              res.writeHead(500, { "Content-Type": "application/json" });
+              return res.end(JSON.stringify({ ok: false, error: e.message }));
+            }
+          });
+          return;
+        }
+        if (req.method === "GET" && req.url.startsWith("/api/quiz")) {
+          const urlObj = new URL(req.url, "http://localhost");
+          const k = urlObj.searchParams.get("kodeks") || "all";
+          const keys = k !== "all" && KODEKS[k] ? [k] : Object.keys(KODEKS);
+          const poolArr = [];
+          for (const kk of keys) {
+            for (const [mNum, obj] of Object.entries(KODEKS[kk] || {})) {
+              const clean = obj.text.replace(/\s+/g, " ").trim();
+              if (clean.length > 80 && clean.length < 450) {
+                poolArr.push({ kodeks: NAMES[kk], modda: mNum, text: clean });
+              }
+            }
+          }
+          // Tasodifiy 10 ta savol tuzish
+          poolArr.sort(() => Math.random() - 0.5);
+          const selectedItems = poolArr.slice(0, 10);
+          const questions = selectedItems.map((item, idx) => {
+            const others = poolArr.filter((_, i) => i !== idx).sort(() => Math.random() - 0.5).slice(0, 3);
+            const options = [
+              { text: `${item.kodeks}, ${item.modda}-modda`, correct: true },
+              ...others.map((o) => ({ text: `${o.kodeks}, ${o.modda}-modda`, correct: false }))
+            ].sort(() => Math.random() - 0.5);
+            return {
+              q: `Quyidagi qoida qaysi kodeks va moddaga tegishli?\n\n«${item.text.slice(0, 260)}...»`,
+              options: options.map((o) => o.text),
+              answer: options.findIndex((o) => o.correct)
+            };
+          });
+          res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+          return res.end(JSON.stringify({ ok: true, questions }));
+        }
+
         if (req.method === "POST" && req.url === "/webhook") return handle(req, res);
         res.writeHead(200);
         res.end("ok");
