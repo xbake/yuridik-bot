@@ -5,6 +5,10 @@ const http = require("http");
 const { Pool } = require("pg");
 const { Document, Packer, Paragraph, TextRun, AlignmentType } = require("docx");
 
+process.on("unhandledRejection", (e) => console.log("unhandledRejection:", e?.message || e));
+process.on("uncaughtException", (e) => console.log("uncaughtException:", e?.message || e));
+const aiFetch = (url, opts = {}, ms = 20000) => fetch(url, { signal: AbortSignal.timeout(ms), ...opts });
+
 const bot = new Bot(process.env.BOT_TOKEN);
 const GKEYS = (process.env.GEMINI_KEYS || process.env.GEMINI_KEY || "")
   .split(",")
@@ -185,7 +189,7 @@ async function generateDoc(docType, situation) {
 
   for (let i = 0; i < GKEYS.length && !text; i++) {
     try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
+      const r = await aiFetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": GKEYS[i] },
         body: JSON.stringify({
@@ -307,7 +311,7 @@ async function callOpenAICompat(url, apiKey, model, sys, history, userMsg, extra
     })),
     { role: "user", content: userMsg },
   ];
-  const r = await fetch(url, {
+  const r = await aiFetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -321,50 +325,74 @@ async function callOpenAICompat(url, apiKey, model, sys, history, userMsg, extra
   return data.choices?.[0]?.message?.content || "";
 }
 
-async function askAI(arts, q, selectedKey, chatId) {
+const esc = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+async function geminiCall(key, sys, contents, withSearch) {
+  const body = {
+    systemInstruction: { parts: [{ text: sys }] },
+    contents,
+    generationConfig: { temperature: 0.3 },
+  };
+  if (withSearch) body.tools = [{ google_search: {} }];
+  const r = await aiFetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify(body),
+    },
+    withSearch ? 22000 : 15000
+  );
+  const data = await r.json();
+  if (!r.ok) throw new Error(`${r.status}: ${data.error?.message || "xato"}`);
+  const cand = data.candidates?.[0];
+  const text = cand?.content?.parts?.map((p) => p.text || "").join("") || "";
+  const srcs = [...new Set(
+    (cand?.groundingMetadata?.groundingChunks || []).map((c) => c.web?.title).filter(Boolean)
+  )].slice(0, 4);
+  return { text, srcs };
+}
+
+async function askAI(arts, q, selectedKey, chatId, histP) {
   const ctxText = arts.length
     ? arts.map((a) => `[${NAMES[a.k]}, ${a.num}-modda]\n${a.text.slice(0, 3500)}`).join("\n\n---\n\n")
     : "(Bazadan mos modda topilmadi)";
   const sys =
     "Sen O'zbekiston qonunchiligi bo'yicha tajribali yuridik yordamchisan. Javobni o'zbek tilida (lotin yozuvida) ber. " +
     "Javob to'liq va amaliy bo'lsin va shu tartibda tuzilsin: 1) qisqa asosiy javob; 2) huquqiy asos (qaysi kodeksning qaysi moddasi va unda aynan nima deyilgan); 3) amaliy jihatlar (muddatlar, shartlar, istisnolar, kerakli hujjatlar, qadamlar); 4) kerak bo'lsa qisqa tavsiya. " +
-    "Avval berilgan modda matnlariga tayan. O'zingdan qonun yoki modda raqami to'qima, ishonching komil bo'lmasa shuni ayt. " +
+    "Avval berilgan modda matnlariga tayan. Ular yetarli bo'lmasa yoki qonun o'zgargan bo'lishi mumkin bo'lsa, internetdan qidirib to'ldir (ustuvor manbalar: lex.uz, norma.uz, gov.uz). Internetdan olingan ma'lumot modda matniga zid bo'lsa, buni ayt. " +
+    "O'zingdan qonun yoki modda raqami to'qima, ishonching komil bo'lmasa shuni ayt. " +
     "Faqat HTML teglaridan (<b>qalin</b>, <i>kursiv</i>) foydalanib asosiy sarlavhalar va modda raqamlarini ajratib ko'rsat. Markdown belgilarini (*, #, _) ishlatma. Javob taxminan 250-450 so'z bo'lsin.";
+  const sysNoWeb = sys + " Hozir internetga kirish imkoning yo'q: faqat berilgan modda matnlariga tayan.";
 
-  const prevHistory = await getHistory(chatId);
+  const prevHistory = await (histP || getHistory(chatId));
   const userPrompt = `SOHA: ${selectedKey ? NAMES[selectedKey] : "Barcha kodekslar"} (O'zbekiston Respublikasi)\n\nMODDALAR:\n${ctxText}\n\nSAVOL: ${q}`;
-  let text = "";
+  const contents = [...prevHistory, { role: "user", parts: [{ text: userPrompt }] }];
 
-  // 1. Barcha Gemini kalitlarni navbat bilan sinash
+  let text = "";
+  let srcs = [];
+
   for (let i = 0; i < GKEYS.length && !text; i++) {
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
-      const body = {
-        systemInstruction: { parts: [{ text: sys }] },
-        contents: [...prevHistory, { role: "user", parts: [{ text: userPrompt }] }],
-        generationConfig: { temperature: 0.3 },
-      };
-      const r = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": GKEYS[i] },
-        body: JSON.stringify(body),
-      });
-      const data = await r.json();
-      if (!r.ok) throw new Error(`${r.status}: ${data.error?.message || "xato"}`);
-      text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
-    } catch (e) {
-      console.log(`Gemini[${i + 1}] xato:`, e.message);
+    for (const withSearch of [true, false]) {
+      try {
+        const out = await geminiCall(GKEYS[i], sys, contents, withSearch);
+        text = out.text;
+        srcs = out.srcs;
+        if (text) break;
+      } catch (e) {
+        console.log(`Gemini[${i + 1}${withSearch ? "+qidiruv" : ""}] xato:`, e.message);
+        if (/^429/.test(e.message)) break;
+      }
     }
   }
 
-  // 2. Zaxira: Groq (Llama 3.3 70B)
   if (!text && GROQ_KEY) {
     try {
       text = await callOpenAICompat(
         "https://api.groq.com/openai/v1/chat/completions",
         GROQ_KEY,
         "llama-3.3-70b-versatile",
-        sys,
+        sysNoWeb,
         prevHistory,
         userPrompt
       );
@@ -373,14 +401,13 @@ async function askAI(arts, q, selectedKey, chatId) {
     }
   }
 
-  // 3. Zaxira: OpenRouter (bepul modellar)
   if (!text && OR_KEY) {
     try {
       text = await callOpenAICompat(
         "https://openrouter.ai/api/v1/chat/completions",
         OR_KEY,
         "openrouter/free",
-        sys,
+        sysNoWeb,
         prevHistory,
         userPrompt,
         { "HTTP-Referer": "https://lex.uz", "X-Title": "Yuridik Bot" }
@@ -391,8 +418,12 @@ async function askAI(arts, q, selectedKey, chatId) {
   }
 
   if (text) {
-    const updated = [...prevHistory, { role: "user", parts: [{ text: q }] }, { role: "model", parts: [{ text }] }];
-    await saveHistory(chatId, updated);
+    saveHistory(chatId, [
+      ...prevHistory,
+      { role: "user", parts: [{ text: q }] },
+      { role: "model", parts: [{ text }] },
+    ]);
+    if (srcs.length) text += "\n\n🌐 <i>Internet manbalari: " + srcs.map(esc).join(", ") + "</i>";
   }
   return text;
 }
@@ -403,7 +434,7 @@ async function expandQuery(q) {
 
   for (const key of GKEYS) {
     try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
+      const r = await aiFetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({
@@ -493,7 +524,7 @@ const showExamples = (ctx) => {
 };
 
 async function handleQuery(ctx, text) {
-  await trackUser(ctx, true);
+  trackUser(ctx, true);
   const k = selected.get(ctx.chat.id);
   const q = norm(text).replace(/-?\s*modda/, "").trim();
   const keys = k ? [k] : Object.keys(KODEKS);
@@ -509,11 +540,12 @@ async function handleQuery(ctx, text) {
   if (/^\d+(-\d+)?$/.test(q))
     return ctx.reply(`${q}-modda topilmadi. Raqamni tekshiring.`, { reply_markup: backKb() });
 
+  const histP = getHistory(ctx.chat.id);
   let search = text;
   if (GKEYS.length || GROQ_KEY || OR_KEY) {
     try {
       await ctx.api.sendChatAction(ctx.chat.id, "typing");
-      const extra = await expandQuery(text);
+      const extra = await Promise.race([expandQuery(text), new Promise((res) => setTimeout(() => res(""), 6000))]);
       if (extra) search = text + " " + extra;
     } catch (e) {
       console.log("kalit so'z xato:", e.message);
@@ -539,7 +571,7 @@ async function handleQuery(ctx, text) {
     usage.set(ctx.chat.id, u);
     try {
       await ctx.api.sendChatAction(ctx.chat.id, "typing");
-      const ans = await askAI(arts, text, k, ctx.chat.id);
+      const ans = await askAI(arts, text, k, ctx.chat.id, histP);
       if (ans) {
         return reply2(ctx, "🤖 " + ans + NOTE);
       }
@@ -560,7 +592,7 @@ async function handleQuery(ctx, text) {
 }
 
 bot.command("start", async (ctx) => {
-  await trackUser(ctx, false);
+  trackUser(ctx, false);
   docMode.delete(ctx.chat.id);
   await clearHistory(ctx.chat.id);
   await ctx.reply(
@@ -576,7 +608,7 @@ bot.command("start", async (ctx) => {
 bot.command("menu", showMenu);
 bot.command("help", (ctx) => ctx.reply(HELP, { reply_markup: MAIN }));
 bot.command("stats", async (ctx) => {
-  if (ADMIN_ID && ctx.from?.id !== ADMIN_ID) return;
+  if (!ADMIN_ID || ctx.from?.id !== ADMIN_ID) return;
   if (!pool) return ctx.reply("Postgres ulanmagan.");
   try {
     const total = await pool.query("SELECT COUNT(*) AS users, COALESCE(SUM(msg_count), 0) AS msgs FROM bot_users");
@@ -669,7 +701,7 @@ bot.on("message:text", async (ctx) => {
   const activeDoc = docMode.get(ctx.chat.id);
   if (activeDoc) {
     docMode.delete(ctx.chat.id);
-    await trackUser(ctx, true);
+    trackUser(ctx, true);
     await ctx.api.sendChatAction(ctx.chat.id, "typing");
     const docText = await generateDoc(activeDoc, t);
     if (!docText) {
@@ -697,7 +729,7 @@ const PORT = process.env.PORT || 3000;
 const PUBLIC_URL = process.env.RENDER_EXTERNAL_URL;
 if (PUBLIC_URL) {
   const SECRET = process.env.WEBHOOK_SECRET || undefined;
-  const handle = webhookCallback(bot, "http", { secretToken: SECRET });
+  const handle = webhookCallback(bot, "http", { secretToken: SECRET, timeoutMilliseconds: 8000, onTimeout: "return" });
   bot.init().then(() => {
     http
       .createServer((req, res) => {
