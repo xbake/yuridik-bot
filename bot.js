@@ -1178,54 +1178,44 @@ if (PUBLIC_URL) {
             try {
               const urlObj = new URL(req.url, "http://localhost");
               const k = urlObj.searchParams.get("kodeks") || "all";
+              const targetCount = 10;
+              const questions = [];
+              const usedIds = [];
 
-              // 1. Avval Postgres quiz_bank bazasidan haqiqiy kazusli savollarni olish
+              // 1. Avval Postgres quiz_bank bazasidan mavjud tayyor savollarni tezkor olish
               if (typeof pool !== "undefined" && pool) {
                 const dbRes = k !== "all"
-                  ? await pool.query("SELECT question, options, correct_id, explanation FROM quiz_bank WHERE code_key = $1 ORDER BY RANDOM() LIMIT 25", [k])
-                  : await pool.query("SELECT question, options, correct_id, explanation FROM quiz_bank ORDER BY RANDOM() LIMIT 25");
-                if (dbRes.rows && dbRes.rows.length >= 5) {
-                  const questions = dbRes.rows.map((r) => ({
+                  ? await pool.query("SELECT id, question, options, correct_id, explanation FROM quiz_bank WHERE code_key = $1 ORDER BY RANDOM() LIMIT $2", [k, targetCount])
+                  : await pool.query("SELECT id, question, options, correct_id, explanation FROM quiz_bank ORDER BY RANDOM() LIMIT $1", [targetCount]);
+                for (const r of dbRes.rows || []) {
+                  usedIds.push(r.id);
+                  questions.push({
                     q: r.question,
                     options: typeof r.options === "string" ? JSON.parse(r.options) : r.options,
-                    answer: Number(r.correct_id), exp: r.explanation || ""
-                  }));
-                  res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-                  return res.end(JSON.stringify({ ok: true, source: "db", questions }));
+                    answer: Number(r.correct_id),
+                    exp: r.explanation || ""
+                  });
                 }
               }
 
-              // 2. Zaxira: modda raqami va sarlavhasini yashirgan holda kodeksni aniqlash testi
-              const allKeys = Object.keys(KODEKS);
-              const keys = k !== "all" && KODEKS[k] ? [k] : allKeys;
-              const poolArr = [];
-              for (const kk of keys) {
-                for (const [mNum, obj] of Object.entries(KODEKS[kk] || {})) {
-                  // Boshidagi "28-modda. Sarlavha..." qismini olib tashlash
-                  let body = obj.text.replace(/^\s*\d+(?:-\d+)?-modda\.?\s*[^\n.]*[.\n]\s*/i, "").replace(/\s+/g, " ").trim();
-                  // Ichida modda raqami qolib ketgan bo'lsa yashirish
-                  body = body.replace(/\b\d+(?:-\d+)?-modda\w*/gi, "[...]");
-                  if (body.length > 90 && body.length < 420) {
-                    poolArr.push({ kodeksKey: kk, kodeks: NAMES[kk], text: body });
-                  }
+              // 2. Agar bazadagi savollar 10 taga yetmasa, qolganini Gemini (getQuizQuestion) orqali tuzish
+              let attempts = 0;
+              while (questions.length < targetCount && attempts < 12) {
+                attempts++;
+                const item = await getQuizQuestion(k, usedIds);
+                if (item && item.q && Array.isArray(item.opts)) {
+                  if (item.dbId) usedIds.push(item.dbId);
+                  questions.push({
+                    q: item.q,
+                    options: item.opts,
+                    answer: Number(item.ans),
+                    exp: item.exp || ""
+                  });
                 }
               }
-              poolArr.sort(() => Math.random() - 0.5);
-              const selectedItems = poolArr.slice(0, 15);
-              const questions = selectedItems.map((item) => {
-                const otherKodeks = allKeys.filter((x) => x !== item.kodeksKey).sort(() => Math.random() - 0.5).slice(0, 3);
-                const options = [
-                  { text: item.kodeks, correct: true },
-                  ...otherKodeks.map((ok) => ({ text: NAMES[ok], correct: false }))
-                ].sort(() => Math.random() - 0.5);
-                return {
-                  q: `Quyidagi huquqiy norma qaysi kodeksda belgilangan?\n\n«${item.text.slice(0, 280)}...»`,
-                  options: options.map((o) => o.text),
-                  answer: options.findIndex((o) => o.correct)
-                };
-              });
+
               res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-              return res.end(JSON.stringify({ ok: true, source: "fallback", questions }));
+              return res.end(JSON.stringify({ ok: true, questions }));
             } catch (e) {
               res.writeHead(500, { "Content-Type": "application/json" });
               return res.end(JSON.stringify({ ok: false, error: e.message }));
