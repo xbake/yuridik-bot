@@ -1182,13 +1182,13 @@ if (PUBLIC_URL) {
               // 1. Avval Postgres quiz_bank bazasidan haqiqiy kazusli savollarni olish
               if (typeof pool !== "undefined" && pool) {
                 const dbRes = k !== "all"
-                  ? await pool.query("SELECT question, options, correct_index FROM quiz_bank WHERE kodeks = $1 ORDER BY RANDOM() LIMIT 25", [k])
-                  : await pool.query("SELECT question, options, correct_index FROM quiz_bank ORDER BY RANDOM() LIMIT 25");
+                  ? await pool.query("SELECT question, options, correct_id, explanation FROM quiz_bank WHERE code_key = $1 ORDER BY RANDOM() LIMIT 25", [k])
+                  : await pool.query("SELECT question, options, correct_id, explanation FROM quiz_bank ORDER BY RANDOM() LIMIT 25");
                 if (dbRes.rows && dbRes.rows.length >= 5) {
                   const questions = dbRes.rows.map((r) => ({
                     q: r.question,
                     options: typeof r.options === "string" ? JSON.parse(r.options) : r.options,
-                    answer: Number(r.correct_index)
+                    answer: Number(r.correct_id), exp: r.explanation || ""
                   }));
                   res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
                   return res.end(JSON.stringify({ ok: true, source: "db", questions }));

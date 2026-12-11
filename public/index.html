@@ -458,7 +458,12 @@ Sana: ${today}                    Imzo: ___________`;
       try {
         const res = await fetch("/api/quiz?kodeks=" + k);
         const data = await res.json();
-        quizData = data.questions || [];
+        if (!data.ok || !Array.isArray(data.questions) || data.questions.length === 0) {
+          document.getElementById("qText").innerHTML = "⚠️ Savollar topilmadi: " + (data.error || "Baza bo'sh");
+          document.getElementById("qOptions").innerHTML = `<button class="btn btn-secondary btn-full" onclick="resetQuizMenu()">⬅️ Ortga qaytish</button>`;
+          return;
+        }
+        quizData = data.questions;
         qIdx = 0; qScore = 0;
         renderQuestion();
       } catch (e) {
