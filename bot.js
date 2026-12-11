@@ -67,6 +67,8 @@ const NAMES = {
   fuqarolik: "Fuqarolik kodeksi",
   jk: "Jinoyat kodeksi",
   jpk: "Jinoyat-protsessual kodeks",
+  fpk: "Fuqarolik protsessual kodeksi",
+  ipk: "Iqtisodiy protsessual kodeksi",
   oila: "Oila kodeksi",
   soliq: "Soliq kodeksi",
   mjtk: "Ma'muriy javobgarlik kodeksi",
