@@ -513,6 +513,7 @@ const showDocMenu = (ctx) => {
     .text("📄 Ariza", "doc:ariza").text("⚠️ Shikoyat", "doc:shikoyat").row()
     .text("⚖️ Da'vo arizasi", "doc:davo").text("🤝 Shartnoma", "doc:shartnoma").row()
     .text("✍️ Tushuntirish xati", "doc:tushuntirish");
+  kb.row().text("🏠 Asosiy menyu", "home");
   return ctx.reply("📝 Qanday hujjat shabloni tuzish kerak? Turini tanlang:", { reply_markup: kb });
 };
 
@@ -547,13 +548,14 @@ async function reply2(ctx, text, kb = backKb()) {
 const showMenu = (ctx) => {
   const kb = new InlineKeyboard();
   Object.keys(KODEKS).forEach((k) => kb.text("📕 " + NAMES[k], k).row());
-  kb.text("🔍 Hammasidan qidirish", "all");
+  kb.text("🔍 Hammasidan qidirish", "all").row().text("🏠 Asosiy menyu", "home");
   return ctx.reply("Qaysi kodeks bo'yicha qidiramiz?", { reply_markup: kb });
 };
 
 const showExamples = (ctx) => {
   const kb = new InlineKeyboard();
   EXAMPLES.forEach(([label], i) => kb.text(label, "ex:" + i).row());
+  kb.text("🏠 Asosiy menyu", "home");
   return ctx.reply("💡 Namunalardan birini bosing:", { reply_markup: kb });
 };
 
@@ -629,22 +631,40 @@ async function handleQuery(ctx, text) {
   );
 }
 
+const showHome = (ctx, isEdit = false) => {
+  const kb = new InlineKeyboard()
+    .text("📚 Kodekslar (9 ta)", "menu")
+    .text("📝 Hujjat shabloni (.docx)", "docmenu")
+    .row()
+    .text("🧠 Huquqiy test (25 ta savol)", "quizmenu")
+    .row()
+    .text("💡 Savol namunalari", "examples")
+    .text("ℹ️ Yordam", "help");
+
+  const text =
+    `Assalomu alaykum, <b>${ctx.from?.first_name || "do'stim"}</b>! 👋\n\n` +
+    "⚖️ <b>Yuridik Yordamchi BOT</b> — O'zbekiston Respublikasi qonunchiligi bo'yicha AI maslahatchi.\n\n" +
+    "✨ <b>Asosiy imkoniyatlar:</b>\n" +
+    "📚 <b>9 ta kodeks bazasi</b> — aniq modda raqami (masalan: <code>77</code> yoki <code>358-1</code>) bo'yicha tezkor qidiruv\n" +
+    "💬 <b>AI yuridik tahlil</b> — istalgan hayotiy savolingizga qonuniy asoslangan javob\n" +
+    "📘 <b>Hujjat shablonlari (.docx)</b> — ariza, da'vo arizasi, shikoyat va shartnomalarni tayyor Word fayl ko'rinishida yuklab olish\n" +
+    "🧠 <b>Huquqiy test (25 ta savol)</b> — kodekslar bo'yicha bilimingizni interaktiv sinash\n\n" +
+    "⚠️ <i>Eslatma: bot test rejimida ishlamoqda, javoblar biroz kechikishi mumkin.</i>\n\n" +
+    "👇 <b>Kerakli bo'limni tanlang yoki savolingizni yozing:</b>";
+
+  if (isEdit && ctx.callbackQuery) {
+    return ctx.editMessageText(text, { parse_mode: "HTML", reply_markup: kb }).catch(() =>
+      ctx.reply(text, { parse_mode: "HTML", reply_markup: kb })
+    );
+  }
+  return ctx.reply(text, { parse_mode: "HTML", reply_markup: kb });
+};
+
 bot.command("start", async (ctx) => {
   trackUser(ctx, false);
   docMode.delete(ctx.chat.id);
   await clearHistory(ctx.chat.id);
-  await ctx.reply(
-    `Assalomu alaykum, <b>${ctx.from?.first_name || "do'stim"}</b>! 👋\n\n` +
-      "⚖️ <b>Yuridik Yordamchi BOT</b> — O'zbekiston Respublikasi qonunchiligi bo'yicha AI maslahatchi.\n\n" +
-      "✨ <b>Asosiy imkoniyatlar:</b>\n" +
-      "📚 <b>9 ta kodeks bazasi</b> — aniq modda raqami (masalan: <code>77</code> yoki <code>358-1</code>) bo'yicha tezkor qidiruv\n" +
-      "💬 <b>AI yuridik tahlil</b> — istalgan hayotiy savolingizga qonuniy asoslangan javob\n" +
-      "📘 <b>Hujjat shablonlari (.docx)</b> — ariza, da'vo arizasi, shikoyat va shartnomalarni tayyor Word fayl ko'rinishida yuklab olish\n" +
-      "🧠 <b>Huquqiy test (25 ta savol)</b> — kodekslar bo'yicha bilimingizni interaktiv sinash\n\n" +
-      "⚠️ <i>Eslatma: bot test rejimida ishlamoqda, javoblar biroz kechikishi mumkin.</i>\n\n" +
-      "👇 Kerakli bo'limni pastki menyudan tanlang yoki savolingizni yozing:",
-    { parse_mode: "HTML", reply_markup: MAIN }
-  );
+  await showHome(ctx, false);
 });
 bot.command("menu", showMenu);
 bot.command("help", (ctx) => ctx.reply(HELP, { reply_markup: MAIN }));
@@ -713,6 +733,7 @@ bot.command("aitest", async (ctx) => {
   await ctx.reply(out.join("\n\n").slice(0, 3900));
 });
 
+bot.hears("🏠 Asosiy menyu", (ctx) => showHome(ctx, false));
 bot.hears("📚 Kodekslar", showMenu);
 bot.hears("💡 Namunalar", showExamples);
 bot.hears("📝 Hujjat shabloni", showDocMenu);
@@ -725,6 +746,9 @@ bot.hears("ℹ️ Yordam", (ctx) => ctx.reply(HELP, { reply_markup: MAIN }));
 bot.on("callback_query:data", async (ctx) => {
   const d = ctx.callbackQuery.data;
   await ctx.answerCallbackQuery();
+  if (d === "home") return showHome(ctx, true);
+  if (d === "examples") return showExamples(ctx);
+  if (d === "help") return ctx.reply(HELP, { reply_markup: new InlineKeyboard().text("🏠 Asosiy menyu", "home") });
   if (d === "menu") return showMenu(ctx);
   if (d === "examples") return showExamples(ctx);
   if (d === "quizmenu") return showQuizMenu(ctx);
@@ -1027,7 +1051,7 @@ const showQuizMenu = async (ctx) => {
     if (idx % 2 === 1) kb.row();
   });
   if (entries.length % 2 === 1) kb.row();
-  kb.text("🎲 Aralash (barcha kodekslar)", "quiz:all");
+  kb.text("🎲 Aralash (barcha kodekslar)", "quiz:all").row().text("🏠 Asosiy menyu", "home");
   return ctx.reply(
     `🧠 <b>Huquqiy test (25 ta savol)</b>\nQaysi kodeks bo'yicha bilimingizni sinab ko'ramiz?${countInfo}`,
     { parse_mode: "HTML", reply_markup: kb }
