@@ -1199,6 +1199,94 @@ bot.command(["qonun", "yangilik"], async (ctx) => {
   }).catch(() => {});
 });
 
+
+async function solveKazusWithAI(kazusText, imageBase64 = null, mimeType = "image/jpeg") {
+  // 1. Agar matn bo'lsa, avval 9 ta kodeks bazasidan tegishli moddalarni qidirish
+  let arts = [];
+  if (kazusText && typeof searchLocalCodes === "function") {
+    try { arts = searchLocalCodes(kazusText, null, 4) || []; } catch {}
+  }
+  const ctxText = arts.length
+    ? arts.map((a) => `[${NAMES[a.k] || a.k}, ${a.num}-modda]\n${a.text.slice(0, 1800)}`).join("\n\n---\n\n")
+    : "(Bazadan aniq modda avtomatik ajratilmadi — O'zbekiston Respublikasining amaldagi kodekslariga tayanib javob ber)";
+
+  const sys =
+    "Sen O'zbekiston Respublikasi qonunchiligi bo'yicha professional huquqshunos va kazus tahlilchisisan. " +
+    "Javobni o'zbek tilida (lotin yozuvida), aniq, mantiqiy va tushunarli qilib quyidagi 4 bo'limda ber:\n" +
+    "1️⃣ <b>Huquqiy munosabat turi:</b> (qaysi huquq sohasiga kirishi)\n" +
+    "2️⃣ <b>Qo'llaniladigan qonun va moddalar:</b> (aniq kodeks nomi va modda raqamlari)\n" +
+    "3️⃣ <b>Huquqiy tahlil va asoslantirish:</b> (vaziyatning har bir detalini moddalar bilan bog'lab tushuntirish)\n" +
+    "4️⃣ <b>Yakuniy huquqiy xulosa (qaror):</b> (kim haq, nima chora ko'riladi yoki qanday yo'l tutish kerak).\n" +
+    "Faqat HTML teglardan (<b>, <i>) foydalan, Markdown (** yoki ##) ishlatma.";
+
+  const parts = [];
+  if (imageBase64) {
+    parts.push({ inlineData: { mimeType, data: imageBase64 } });
+    parts.push({
+      text: (kazusText ? `Foydalanuvchi izohi: ${kazusText}\n\n` : "") +
+            `Rasmdagi kazus yoki huquqiy hujjat matnini diqqat bilan o'qi va O'zbekiston qonunchiligi asosida to'liq yuridik yechim ber.\n\nQo'shimcha kodeks ma'lumotlari:\n${ctxText}`
+    });
+  } else {
+    parts.push({
+      text: `Kazus matni:\n${kazusText}\n\nBazadan topilgan moddalar:\n${ctxText}`
+    });
+  }
+
+  let lastErr = "Gemini javob bermadi";
+  for (let i = 0; i < GKEYS.length; i++) {
+    try {
+      const out = await geminiCall(GKEYS[i], sys, [{ role: "user", parts }], false);
+      if (out?.text) return out.text;
+    } catch (e) {
+      lastErr = e.message;
+    }
+  }
+  throw new Error(lastErr);
+}
+
+bot.command("kazus", async (ctx) => {
+  const text = (ctx.match || "").trim();
+  if (!text) {
+    return ctx.reply(
+      "⚖️ <b>Kazus yechuvchi (Matn + Rasm AI):</b>\n\n" +
+      "1️⃣ <b>Matn orqali:</b>\n<code>/kazus Fuqaro A ish beruvchi roziligisiz 4 kun ishga chiqmadi. Ish beruvchi uni qaysi modda bilan ishdan bo'shata oladi?</code>\n\n" +
+      "2️⃣ <b>Rasm orqali:</b>\nKitobdagi kazus yoki hujjat rasmini shunchaki botga yuboring — AI o'zi o'qib, yechimini chiqarib beradi!",
+      { parse_mode: "HTML" }
+    );
+  }
+  const wait = await ctx.reply("⚖️ <i>Kazus tahlil qilinmoqda va kodeks moddalari tekshirilmoqda...</i>", { parse_mode: "HTML" });
+  try {
+    const ans = await solveKazusWithAI(text);
+    await ctx.api.editMessageText(ctx.chat.id, wait.message_id, ans.slice(0, 4000), { parse_mode: "HTML" })
+      .catch(() => ctx.api.editMessageText(ctx.chat.id, wait.message_id, ans.replace(/<[^>]+>/g, "").slice(0, 4000)));
+  } catch (e) {
+    await ctx.api.editMessageText(ctx.chat.id, wait.message_id, "⚠️ Xatolik yuz berdi: " + e.message);
+  }
+});
+
+bot.on("message:photo", async (ctx) => {
+  const photos = ctx.message.photo || [];
+  if (!photos.length) return;
+  const bestPhoto = photos[photos.length - 1];
+  const caption = (ctx.message.caption || "").trim();
+
+  const wait = await ctx.reply("📸 <i>Rasm o'qilmoqda va yuridik tahlil tayyorlanmoqda...</i>", { parse_mode: "HTML" });
+  try {
+    const file = await ctx.api.getFile(bestPhoto.file_id);
+    const fileUrl = `https://api.telegram.org/file/bot${BOT_TOKEN}/${file.file_path}`;
+    const resp = await fetch(fileUrl);
+    if (!resp.ok) throw new Error("Rasmni yuklab bo'lmadi");
+    const arrBuf = await resp.arrayBuffer();
+    const base64 = Buffer.from(arrBuf).toString("base64");
+
+    const ans = await solveKazusWithAI(caption, base64, "image/jpeg");
+    await ctx.api.editMessageText(ctx.chat.id, wait.message_id, ans.slice(0, 4000), { parse_mode: "HTML" })
+      .catch(() => ctx.api.editMessageText(ctx.chat.id, wait.message_id, ans.replace(/<[^>]+>/g, "").slice(0, 4000)));
+  } catch (e) {
+    await ctx.api.editMessageText(ctx.chat.id, wait.message_id, "⚠️ Rasmni tahlil qilishda xatolik: " + e.message);
+  }
+});
+
 bot.on("message:web_app_data", async (ctx) => {
   const data = ctx.message.web_app_data?.data?.trim();
   if (!data) return;
