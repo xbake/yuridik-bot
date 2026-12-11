@@ -634,14 +634,17 @@ bot.command("start", async (ctx) => {
   docMode.delete(ctx.chat.id);
   await clearHistory(ctx.chat.id);
   await ctx.reply(
-    `Salom, ${ctx.from?.first_name || "do'stim"}! 👋\n\n` +
-      "Men O'zbekiston kodekslari bo'yicha yordamchi botman.\n\n" +
-      "📌 Modda raqamini yozing: 77 yoki 358-1\n" +
-      "💬 Yoki savol bering: «Ishdan bo'shatish asoslari qanday?»\n\n" +
-      "Pastdagi tugmalar doim ko'rinib turadi 👇",
-    { reply_markup: MAIN }
+    `Assalomu alaykum, <b>${ctx.from?.first_name || "do'stim"}</b>! 👋\n\n` +
+      "⚖️ <b>Yuridik Yordamchi BOT</b> — O'zbekiston Respublikasi qonunchiligi bo'yicha AI maslahatchi.\n\n" +
+      "✨ <b>Asosiy imkoniyatlar:</b>\n" +
+      "📚 <b>9 ta kodeks bazasi</b> — aniq modda raqami (masalan: <code>77</code> yoki <code>358-1</code>) bo'yicha tezkor qidiruv\n" +
+      "💬 <b>AI yuridik tahlil</b> — istalgan hayotiy savolingizga qonuniy asoslangan javob\n" +
+      "📘 <b>Hujjat shablonlari (.docx)</b> — ariza, da'vo arizasi, shikoyat va shartnomalarni tayyor Word fayl ko'rinishida yuklab olish\n" +
+      "🧠 <b>Huquqiy test (25 ta savol)</b> — kodekslar bo'yicha bilimingizni interaktiv sinash\n\n" +
+      "⚠️ <i>Eslatma: bot test rejimida ishlamoqda, javoblar biroz kechikishi mumkin.</i>\n\n" +
+      "👇 Kerakli bo'limni pastki menyudan tanlang yoki savolingizni yozing:",
+    { parse_mode: "HTML", reply_markup: MAIN }
   );
-  await showMenu(ctx);
 });
 bot.command("menu", showMenu);
 bot.command("help", (ctx) => ctx.reply(HELP, { reply_markup: MAIN }));
