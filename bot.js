@@ -365,7 +365,7 @@ async function askAI(arts, q, selectedKey, chatId, histP) {
     "Sen O'zbekiston qonunchiligi bo'yicha tajribali yuridik yordamchisan. Javobni o'zbek tilida (lotin yozuvida) ber. " +
     "Javob to'liq va amaliy bo'lsin va shu tartibda tuzilsin: 1) qisqa asosiy javob; 2) huquqiy asos (qaysi kodeksning qaysi moddasi va unda aynan nima deyilgan); 3) amaliy jihatlar (muddatlar, shartlar, istisnolar, kerakli hujjatlar, qadamlar); 4) kerak bo'lsa qisqa tavsiya. " +
     "Avval berilgan modda matnlariga tayan. Ular yetarli bo'lmasa yoki qonun o'zgargan bo'lishi mumkin bo'lsa, internetdan qidirib to'ldir (ustuvor manbalar: lex.uz, norma.uz, gov.uz). Internetdan olingan ma'lumot modda matniga zid bo'lsa, buni ayt. " +
-    "O'zingdan qonun yoki modda raqami to'qima, ishonching komil bo'lmasa shuni ayt. " +
+    "O'zingdan qonun yoki modda raqami to'qima, ishonching komil bo'lmasa shuni ayt. Savolga aloqador bo'lmagan modda matnlarini ishlatma va javobda tilga olma. Modda raqamini faqat berilgan ro'yxatdagi kodeks nomi bilan ko'rsat. " +
     "Faqat HTML teglaridan (<b>qalin</b>, <i>kursiv</i>) foydalanib asosiy sarlavhalar va modda raqamlarini ajratib ko'rsat. Markdown belgilarini (*, #, _) ishlatma. Javob taxminan 250-450 so'z bo'lsin.";
   const sysNoWeb = sys + " Hozir internetga kirish imkoning yo'q: faqat berilgan modda matnlariga tayan.";
 
@@ -450,9 +450,15 @@ async function callOpenAICompat(url, apiKey, model, sys, history, userMsg, extra
   return "";
 }
 
+function parseRoute(extra) {
+  const m = (extra || "").match(/KODEKS:\s*([^\n]*)/i);
+  const routed = m ? m[1].toLowerCase().split(/[^a-z]+/).filter((x) => KODEKS[x]) : [];
+  return { routed, kw: (extra || "").replace(/KODEKS:[^\n]*/i, "").trim() };
+}
+
 async function expandQuery(q) {
   const sys =
-    "Savolni O'zbekiston kodekslarida qidirish uchun 6-10 ta kalit so'zga aylantir. Qonun matnida uchraydigan rasmiy atamalarni ishlat. Faqat so'zlarni probel bilan ajratib, lotin yozuvida yoz. Boshqa hech narsa yozma.";
+    "Savolni O'zbekiston kodekslarida qidirish uchun 6-10 ta kalit so'zga aylantir. Qonun matnida uchraydigan rasmiy atamalarni ishlat. Javobni aynan 2 qatorda ber. 1-qator: KODEKS: va savolga eng mos 1-2 ta kodeks kaliti vergul bilan (mehnat, fuqarolik, jk, jpk, oila, soliq, mjtk, fpk, ipk; jk=Jinoyat, jpk=Jinoyat-protsessual, mjtk=Ma'muriy javobgarlik, fpk=Fuqarolik protsessual, ipk=Iqtisodiy protsessual). 2-qator: kalit so'zlar probel bilan, lotin yozuvida. Boshqa hech narsa yozma.";
 
   if (GROQ_KEY) {
     try {
@@ -570,19 +576,21 @@ async function handleQuery(ctx, text) {
 
   const histP = getHistory(ctx.chat.id);
   let search = text;
+  let routed = [];
   if (GKEYS.length || GROQ_KEY || OR_KEY) {
     try {
       await ctx.api.sendChatAction(ctx.chat.id, "typing");
       const extra = await Promise.race([expandQuery(text), new Promise((res) => setTimeout(() => res(""), 6000))]);
-      if (extra) search = text + " " + extra;
+      if (extra) { const r = parseRoute(extra); routed = r.routed; search = text + " " + r.kw; }
     } catch (e) {
       console.log("kalit so'z xato:", e.message);
     }
   }
   const arts = [];
-  for (const kk of keys) arts.push(...find(kk, search, k ? 7 : 4));
-  arts.sort((a, b) => b.s - a.s);
-  arts.splice(k ? 7 : 8);
+  const useKeys = k ? [k] : routed.length ? routed.slice(0, 2) : keys;
+  useKeys.forEach((kk, i) => arts.push(...find(kk, search, k ? 7 : routed.length ? (i === 0 ? 6 : 3) : 1)));
+  
+  arts.splice(k ? 7 : 9);
   if (!arts.length && !GKEYS.length && !GROQ_KEY && !OR_KEY)
     return ctx.reply(
       "Mos modda topilmadi. Savolni kalit so'zlar bilan yozing (masalan: ishdan bo'shatish, ta'til, ijara).",
@@ -673,14 +681,16 @@ bot.command("compare", async (ctx) => {
   await ctx.reply("⏳ Uchala AI'ga bir xil savol va bir xil moddalar yuborildi, javoblarni kuting...");
 
   let search = question;
+  let routedC = [];
   try {
     const extra = await Promise.race([expandQuery(question), new Promise((r) => setTimeout(() => r(""), 6000))]);
-    if (extra) search = question + " " + extra;
+    if (extra) { const r = parseRoute(extra); routedC = r.routed; search = question + " " + r.kw; }
   } catch {}
   const arts = [];
-  for (const kk of Object.keys(KODEKS)) arts.push(...find(kk, search, 4));
-  arts.sort((a, b) => b.s - a.s);
-  arts.splice(8);
+  const useKeys = routedC.length ? routedC.slice(0, 2) : Object.keys(KODEKS);
+  useKeys.forEach((kk, i) => arts.push(...find(kk, search, routedC.length ? (i === 0 ? 6 : 3) : 1)));
+  
+  arts.splice(9);
 
   const ctxText = arts.length
     ? arts.map((a) => `[${NAMES[a.k]}, ${a.num}-modda]\n${a.text.slice(0, 2500)}`).join("\n\n---\n\n")
