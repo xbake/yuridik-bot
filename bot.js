@@ -725,22 +725,25 @@ bot.on("callback_query:data", async (ctx) => {
   if (d === "menu") return showMenu(ctx);
   if (d === "examples") return showExamples(ctx);
   if (d === "quizmenu") return showQuizMenu(ctx);
+  if (d === "quizstop") {
+    const st = quizSessions.get(ctx.from.id);
+    quizSessions.delete(ctx.from.id);
+    const info = st ? ` (${st.current} ta savoldan ${st.score} ta to'g'ri)` : "";
+    return ctx.reply(`🛑 Test to'xtatildi${info}.`, { reply_markup: MAIN });
+  }
   if (d.startsWith("quiz:")) {
     const codeKey = d.slice(5);
-    await ctx.answerCallbackQuery({ text: "⏳ Test savoli tayyorlanmoqda..." }).catch(() => {});
-    const quiz = await generateQuiz(codeKey);
-    if (!quiz) return ctx.reply("Hozir test tuzib bo'lmadi, qayta urinib ko'ring.");
-    await ctx.replyWithPoll(quiz.q, quiz.opts, {
-      type: "quiz",
-      correct_option_id: quiz.ans,
-      explanation: `📚 ${quiz.codeName}: ${quiz.exp}`,
-      is_anonymous: false,
+    await ctx.answerCallbackQuery({ text: "🚀 25 talik test boshlanmoqda..." }).catch(() => {});
+    quizSessions.set(ctx.from.id, {
+      chatId: ctx.chat.id,
+      codeKey,
+      total: 25,
+      current: 0,
+      score: 0,
+      expectedAns: 0,
+      usedIds: [],
     });
-    return ctx.reply("Davom etamizmi?", {
-      reply_markup: new InlineKeyboard()
-        .text("➡️ Keyingi savol", `quiz:${codeKey}`)
-        .text("🔄 Boshqa kodeks", "quizmenu"),
-    });
+    return sendNextQuizStep(ctx.from.id, ctx.chat.id);
   }
   if (d === "docmenu") return showDocMenu(ctx);
   if (d.startsWith("doc:")) {
@@ -830,23 +833,78 @@ bot.command("keys", async (ctx) => {
 });
 
 
-async function generateQuiz(codeKey) {
+
+
+const quizSessions = new Map();
+const pollToUser = new Map();
+
+async function ensureQuizTable() {
+  if (!pool) return;
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS quiz_bank (
+        id SERIAL PRIMARY KEY,
+        code_key TEXT NOT NULL,
+        question TEXT NOT NULL UNIQUE,
+        options JSONB NOT NULL,
+        correct_id INT NOT NULL,
+        explanation TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+  } catch (e) {
+    console.error("quiz_bank jadval xatosi:", e.message);
+  }
+}
+ensureQuizTable();
+
+async function getQuizQuestion(codeKey, usedIds = []) {
   const keys = codeKey === "all" ? Object.keys(NAMES) : [codeKey];
   const pickedKey = keys[Math.floor(Math.random() * keys.length)];
   const codeName = NAMES[pickedKey] || "O'zbekiston kodeksi";
+
+  // 1. Avval Neon Postgres bazasidan tayyor savol qidirish (0 API limit)
+  if (pool) {
+    try {
+      const qRes = codeKey === "all"
+        ? await pool.query(
+            "SELECT * FROM quiz_bank WHERE NOT (id = ANY($1::int[])) ORDER BY RANDOM() LIMIT 1",
+            [usedIds.length ? usedIds : [0]]
+          )
+        : await pool.query(
+            "SELECT * FROM quiz_bank WHERE code_key = $1 AND NOT (id = ANY($2::int[])) ORDER BY RANDOM() LIMIT 1",
+            [pickedKey, usedIds.length ? usedIds : [0]]
+          );
+      if (qRes.rows.length) {
+        const row = qRes.rows[0];
+        return {
+          dbId: row.id,
+          codeName: NAMES[row.code_key] || codeName,
+          q: row.question,
+          opts: typeof row.options === "string" ? JSON.parse(row.options) : row.options,
+          ans: row.correct_id,
+          exp: row.explanation,
+        };
+      }
+    } catch {}
+  }
+
+  // 2. Bazada savol tugagan bo'lsa, Gemini orqali yangisini tuzish va bazaga saqlash
+  const fs = require("fs");
   const filePath = `kodeks/${pickedKey}.txt`;
   let sampleArticle = "";
   try {
-    const fs = require("fs");
     if (fs.existsSync(filePath)) {
-      const arts = fs.readFileSync(filePath, "utf8").split(/\n(?=\d+(?:-\d+)?-modda\.)/).filter(a => a.length > 120 && a.length < 2500);
+      const arts = fs.readFileSync(filePath, "utf8")
+        .split(/\n(?=\d+(?:-\d+)?-modda\.)/)
+        .filter(a => a.length > 120 && a.length < 2500);
       if (arts.length) sampleArticle = arts[Math.floor(Math.random() * arts.length)];
     }
   } catch {}
 
   const sys =
     "Sen O'zbekiston qonunchiligi bo'yicha test tuzuvchi ekspertsan. " +
-    "Berilgan kodeks moddasi asosida 1 ta hayotiy yoki nazariy test savoli tuz. " +
+    "Berilgan kodeks moddasi asosida 1 ta aniq va mantiqiy test savoli tuz. " +
     "Faqat quyidagi JSON formatda javob ber, boshqa hech narsa yozma:\n" +
     '{"q":"Savol matni (maks 250 belgi)","opts":["Variant A","Variant B","Variant C","Variant D"],"ans":0,"exp":"To\'g\'ri javob izohi va modda raqami (maks 180 belgi)"}';
 
@@ -862,29 +920,94 @@ async function generateQuiz(codeKey) {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: sys }] },
           contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.5, responseMimeType: "application/json" },
+          generationConfig: { temperature: 0.6, responseMimeType: "application/json" },
         }),
       });
       if (!r.ok) continue;
       const data = await r.json();
       const raw = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      const cleanJson = raw.replace(/```json|```/g, "").trim();
-      const parsed = JSON.parse(cleanJson);
+      const parsed = JSON.parse(raw.replace(/```json|```/g, "").trim());
       if (parsed.q && Array.isArray(parsed.opts) && parsed.opts.length === 4 && typeof parsed.ans === "number") {
-        return {
-          codeName,
-          q: String(parsed.q).slice(0, 295),
-          opts: parsed.opts.map(o => String(o).slice(0, 95)),
-          ans: Math.min(3, Math.max(0, parsed.ans)),
-          exp: String(parsed.exp || codeName).slice(0, 195),
-        };
+        const cleanQ = String(parsed.q).slice(0, 290);
+        const cleanOpts = parsed.opts.map(o => String(o).slice(0, 95));
+        const cleanAns = Math.min(3, Math.max(0, parsed.ans));
+        const cleanExp = String(parsed.exp || codeName).slice(0, 195);
+
+        let dbId = null;
+        if (pool) {
+          try {
+            const ins = await pool.query(
+              "INSERT INTO quiz_bank (code_key, question, options, correct_id, explanation) VALUES ($1, $2, $3::jsonb, $4, $5) ON CONFLICT (question) DO NOTHING RETURNING id",
+              [pickedKey, cleanQ, JSON.stringify(cleanOpts), cleanAns, cleanExp]
+            );
+            if (ins.rows.length) dbId = ins.rows[0].id;
+          } catch {}
+        }
+        return { dbId, codeName, q: cleanQ, opts: cleanOpts, ans: cleanAns, exp: cleanExp };
       }
     } catch {}
   }
   return null;
 }
 
-const showQuizMenu = (ctx) => {
+async function sendNextQuizStep(userId, chatId) {
+  const st = quizSessions.get(userId);
+  if (!st) return;
+
+  if (st.current >= st.total) {
+    quizSessions.delete(userId);
+    const pct = Math.round((st.score / st.total) * 100);
+    const grade =
+      pct >= 90 ? "🏆 A'lo daraja! Haqiqiy huquqshunos!" :
+      pct >= 70 ? "👏 Yaxshi natija! Bilimingiz mustahkam." :
+      pct >= 50 ? "📘 Qoniqarli, yana biroz mashq qiling." :
+      "📚 Kodekslarni ko'proq o'qib, qayta urinib ko'ring!";
+    return bot.api.sendMessage(
+      chatId,
+      `🏁 <b>25 talik test yakunlandi!</b>\n\n` +
+      `📊 <b>Natijangiz:</b> ${st.total} tadan <b>${st.score}</b> ta to'g'ri (${pct}%)\n` +
+      `${grade}`,
+      {
+        parse_mode: "HTML",
+        reply_markup: new InlineKeyboard()
+          .text("🔄 Yana 25 ta test", `quiz:${st.codeKey}`)
+          .text("📚 Boshqa kodeks", "quizmenu"),
+      }
+    );
+  }
+
+  const quiz = await getQuizQuestion(st.codeKey, st.usedIds);
+  if (!quiz) {
+    quizSessions.delete(userId);
+    return bot.api.sendMessage(chatId, "⚠️ Savol yuklashda xatolik yuz berdi, qayta urinib ko'ring.");
+  }
+
+  st.current += 1;
+  st.expectedAns = quiz.ans;
+  if (quiz.dbId) st.usedIds.push(quiz.dbId);
+
+  const prefix = `[${st.current}/${st.total}] `;
+  const qText = (prefix + quiz.q).slice(0, 300);
+
+  const sent = await bot.api.sendPoll(chatId, qText, quiz.opts, {
+    type: "quiz",
+    correct_option_id: quiz.ans,
+    explanation: `📚 ${quiz.codeName}: ${quiz.exp}`,
+    is_anonymous: false,
+    reply_markup: new InlineKeyboard().text("🛑 Testni to'xtatish", "quizstop"),
+  });
+
+  pollToUser.set(sent.poll.id, userId);
+}
+
+const showQuizMenu = async (ctx) => {
+  let countInfo = "";
+  if (pool) {
+    try {
+      const r = await pool.query("SELECT COUNT(*)::int AS c FROM quiz_bank");
+      if (r.rows[0]?.c) countInfo = `\n💾 <i>Bazadagi tayyor savollar: ${r.rows[0].c} ta</i>`;
+    } catch {}
+  }
   const kb = new InlineKeyboard();
   const entries = Object.entries(NAMES);
   entries.forEach(([k, v], idx) => {
@@ -893,10 +1016,28 @@ const showQuizMenu = (ctx) => {
   });
   if (entries.length % 2 === 1) kb.row();
   kb.text("🎲 Aralash (barcha kodekslar)", "quiz:all");
-  return ctx.reply("🧠 Qaysi kodeks bo'yicha bilimingizni sinab ko'ramiz?", { reply_markup: kb });
+  return ctx.reply(
+    `🧠 <b>Huquqiy test (25 ta savol)</b>\nQaysi kodeks bo'yicha bilimingizni sinab ko'ramiz?${countInfo}`,
+    { parse_mode: "HTML", reply_markup: kb }
+  );
 };
 
 bot.hears("🧠 Huquqiy test", showQuizMenu);
+
+bot.on("poll_answer", async (ctx) => {
+  const ans = ctx.pollAnswer;
+  const userId = ans.user?.id || pollToUser.get(ans.poll_id);
+  if (!userId) return;
+  pollToUser.delete(ans.poll_id);
+
+  const st = quizSessions.get(userId);
+  if (!st) return;
+
+  if (ans.option_ids?.includes(st.expectedAns)) {
+    st.score += 1;
+  }
+  await sendNextQuizStep(userId, st.chatId);
+});
 
 bot.on("message:text", async (ctx) => {
   const t = ctx.message.text.trim();
