@@ -1077,6 +1077,56 @@ bot.on("poll_answer", async (ctx) => {
   await sendNextQuizStep(userId, st.chatId);
 });
 
+
+bot.command(["send", "broadcast"], async (ctx) => {
+  if (!ADMIN_ID || String(ctx.from?.id) !== String(ADMIN_ID)) return;
+  if (!pool) return ctx.reply("❌ Postgres bazasi ulanmagan.");
+
+  const text = (ctx.match || "").trim();
+  const replyMsg = ctx.message?.reply_to_message;
+
+  if (!text && !replyMsg) {
+    return ctx.reply(
+      "📢 <b>Hamma foydalanuvchilarga xabar yuborish:</b>\n\n" +
+      "1️⃣ <b>Matn yuborish:</b>\n<code>/send Assalomu alaykum! Botimiz yangilandi.</code>\n\n" +
+      "2️⃣ <b>Rasm, video yoki tugmali post yuborish:</b>\nPostni botga yuboring va unga <b>reply (javob)</b> qilib <code>/send</code> deb yozing.",
+      { parse_mode: "HTML" }
+    );
+  }
+
+  const res = await pool.query("SELECT chat_id FROM bot_users");
+  const users = res.rows.map((r) => r.chat_id).filter(Boolean);
+  if (!users.length) return ctx.reply("📭 Bazada hali foydalanuvchilar yo'q.");
+
+  const statusMsg = await ctx.reply(`⏳ <b>${users.length} ta</b> foydalanuvchiga yuborish boshlandi...`, { parse_mode: "HTML" });
+
+  let sent = 0;
+  let failed = 0;
+
+  for (const chatId of users) {
+    try {
+      if (replyMsg) {
+        await ctx.api.copyMessage(chatId, ctx.chat.id, replyMsg.message_id);
+      } else {
+        await ctx.api.sendMessage(chatId, text, { parse_mode: "HTML" }).catch(() =>
+          ctx.api.sendMessage(chatId, text)
+        );
+      }
+      sent++;
+    } catch {
+      failed++;
+    }
+    await new Promise((r) => setTimeout(r, 40));
+  }
+
+  await ctx.api.editMessageText(
+    ctx.chat.id,
+    statusMsg.message_id,
+    `✅ <b>Xabar tarqatish yakunlandi!</b>\n\n📨 Yetib bordi: <b>${sent} ta</b>\n🚫 Bloklagan / xato: <b>${failed} ta</b>\n👥 Jami baza: <b>${users.length} ta</b>`,
+    { parse_mode: "HTML" }
+  ).catch(() => {});
+});
+
 bot.on("message:web_app_data", async (ctx) => {
   const data = ctx.message.web_app_data?.data?.trim();
   if (!data) return;
