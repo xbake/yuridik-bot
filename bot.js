@@ -863,8 +863,17 @@ async function getQuizQuestion(codeKey, usedIds = []) {
   const pickedKey = keys[Math.floor(Math.random() * keys.length)];
   const codeName = NAMES[pickedKey] || "O'zbekiston kodeksi";
 
-  // 1. Avval Neon Postgres bazasidan tayyor savol qidirish (0 API limit)
-  if (pool) {
+  // 1. Bazada shu kodeks bo'yicha 200 tadan kam savol bo'lsa, 40% ehtimol bilan yangi savol tuzib bazani boyitish
+  let forceNew = false;
+  if (pool && codeKey !== "all") {
+    try {
+      const cnt = await pool.query("SELECT COUNT(*)::int AS c FROM quiz_bank WHERE code_key = $1", [pickedKey]);
+      if ((cnt.rows[0]?.c || 0) < 200 && Math.random() < 0.4) forceNew = true;
+    } catch {}
+  }
+
+  // Avval Neon Postgres bazasidan tayyor savol qidirish
+  if (pool && !forceNew) {
     try {
       const qRes = codeKey === "all"
         ? await pool.query(
